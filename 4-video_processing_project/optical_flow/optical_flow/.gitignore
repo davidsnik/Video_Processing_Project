@@ -1,0 +1,6 @@
+# Generated HLS work directory (configuration.work_dir in vitis-comp.json).
+/optical_flow/
+
+# Local component IDE state; retain tool version metadata if present.
+/_ide/*
+!/_ide/version.ini

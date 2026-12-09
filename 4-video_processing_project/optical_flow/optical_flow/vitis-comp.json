@@ -1,0 +1,14 @@
+{
+  "name": "optical_flow",
+  "type": "HLS",
+  "configuration": {
+    "componentType": "HLS",
+    "configFiles": [
+      "optical_flow_hls_config.cfg"
+    ],
+    "work_dir": "optical_flow"
+  },
+  "useSysrootToolchain": false,
+  "template": "empty_hls_component",
+  "templateFlow": "VITIS"
+}

@@ -1,0 +1,19 @@
+# Vitis build, export, and log directories at any level in this workspace.
+build/
+export/
+logs/
+
+# Generated compiler files, logs, and editor caches.
+*.o
+*.d
+*.log
+*.jou
+*.lock
+.Xil/
+.cache/
+compile_commands.json
+
+# Local Vitis workspace state; retain the tool version for collaborators.
+.vitisWorkspace.json
+/_ide/*
+!/_ide/version.ini
