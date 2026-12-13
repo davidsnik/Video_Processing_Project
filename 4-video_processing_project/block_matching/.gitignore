@@ -1,6 +1,7 @@
 # Vitis build, export, and log directories at any level in this workspace.
 build/
 export/
+output/
 logs/
 
 # Generated compiler files, logs, and editor caches.
