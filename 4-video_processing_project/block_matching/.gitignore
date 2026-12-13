@@ -17,3 +17,6 @@ compile_commands.json
 .vitisWorkspace.json
 /_ide/*
 !/_ide/version.ini
+
+# Optional C++ testbench image exports.
+*.ppm

@@ -1,12 +1,12 @@
 {
-  "name": "optical_flow",
+  "name": "block_matching",
   "type": "HLS",
   "configuration": {
     "componentType": "HLS",
     "configFiles": [
-      "optical_flow_hls_config.cfg"
+      "block_matching_hls_config.cfg"
     ],
-    "work_dir": "optical_flow"
+    "work_dir": "build"
   },
   "useSysrootToolchain": false,
   "template": "empty_hls_component",

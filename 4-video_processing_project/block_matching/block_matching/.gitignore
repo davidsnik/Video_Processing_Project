@@ -1,0 +1,6 @@
+# Generated HLS results from this component
+/build/
+
+# Local component IDE state
+/_ide/*
+!/_ide/version.ini
