@@ -1,14 +1,16 @@
 #include "block_matching.h"
-#include <cstdlib>
-#include <fstream>
-#include <iostream>
-#include <string>
-
 #include <algorithm>
 #include <array>
+#include <cstdlib>
+#include <iostream>
 #include <limits>
+#include <string>
 
-// Software-only images and results, with no streams, packed vectors or pipeline state
+// C simulation runs the algorithm directly as C++ on your computer
+// C/RTL co-simulation runs the hardware generated from that C++ in a simulator
+// This file supports both, --interfaces-only selects a short check for co-simulation
+
+// Use ordinary arrays and integers to calculate the results we expect from the hardware
 using GrayFrame = std::array<std::array<uint8_t, WORK_WIDTH>, WORK_HEIGHT>;
 
 struct ReferenceMatch {
@@ -16,12 +18,12 @@ struct ReferenceMatch {
     int best_sad = std::numeric_limits<int>::max();
     int second_sad = std::numeric_limits<int>::max();
     bool confident = false;
-    bool show_motion = false;
 };
 
-// Match one complete block whose top-left pixel is (origin_x, origin_y) in the older image
-// A positive dx searches to the right in the newer image, and a positive dy searches down
-// These coordinates and displacements are in the smaller grayscale image
+// This is the simplest version of the algorithm, use it as a guide to the hardware code
+// Take the block starting at (origin_x, origin_y) in the older image and find it in the newer one
+// Try nearby positions, add up the pixel differences, and keep the shift with the lowest total
+// Positive dx means right and positive dy means down, measured in the smaller grayscale image
 static ReferenceMatch match_block_reference(const GrayFrame &older_frame, const GrayFrame &newer_frame,
                                             int origin_x, int origin_y)
 {
@@ -36,7 +38,8 @@ static ReferenceMatch match_block_reference(const GrayFrame &older_frame, const 
         }
     }
 
-    // Sweep dy from top to bottom and dx from left to right, keeping the first tie
+    // Try rows of candidate positions from top to bottom, going left to right within each row
+    // If two candidates have the same score, keep the first one
     for (int dy = -SEARCH_RADIUS; dy <= SEARCH_RADIUS; ++dy) {
         for (int dx = -SEARCH_RADIUS; dx <= SEARCH_RADIUS; ++dx) {
             int candidate_x = origin_x + dx;
@@ -61,7 +64,7 @@ static ReferenceMatch match_block_reference(const GrayFrame &older_frame, const 
                 match.dx = dx;
                 match.dy = dy;
             } else if (sad < match.second_sad) {
-                // An equal best score becomes the runner-up, making the match ambiguous
+                // If another shift is just as good as the winner, confidence should be false
                 match.second_sad = sad;
             }
         }
@@ -71,8 +74,6 @@ static ReferenceMatch match_block_reference(const GrayFrame &older_frame, const 
     bool distinct_match = match.second_sad - match.best_sad >= MIN_SAD_GAP;
     bool close_match = match.best_sad <= BLOCK_SIZE * BLOCK_SIZE * MAX_MEAN_SAD;
     match.confident = enough_contrast && distinct_match && close_match;
-    bool moving = match.dx != 0 || match.dy != 0;
-    match.show_motion = match.confident && moving;
     return match;
 }
 
@@ -90,19 +91,6 @@ static ReferenceMap match_frame_reference(const GrayFrame &older_frame, const Gr
     return map;
 }
 
-// Independently describe the visible result, including the incomplete bottom block row
-// Keep display arithmetic here separate from visualize() so changes to either are caught
-static uint32_t expected_pixel(uint32_t input, const ReferenceMap &map, bool map_ready, int x, int y)
-{
-    if (!map_ready || y >= BLOCK_ROWS * VIDEO_BLOCK_SIZE) return input;
-    const ReferenceMatch &match = map[(y / VIDEO_BLOCK_SIZE) * BLOCK_COLS + x / VIDEO_BLOCK_SIZE];
-    if (!match.show_motion) return input;
-    int red = int(input & 255) / 2 + 64 + 16 * match.dx;
-    int green = int((input >> 8) & 255) / 2 + 64 + 16 * match.dy;
-    int blue = int((input >> 16) & 255) / 2 + 32;
-    return (input & 0xFF000000u) | uint32_t(red) | (uint32_t(green) << 8) | (uint32_t(blue) << 16);
-}
-
 static void check(bool passed, const char *what, int frame, int x, int y)
 {
     if (!passed) {
@@ -112,8 +100,8 @@ static void check(bool passed, const char *what, int frame, int x, int y)
     }
 }
 
-// Make the same noisy texture on every run so blocks have a clear pattern to match
-// The hex constants are just fixed hash-mixing choices, not hardware parameters
+// Make a noisy pattern with enough detail to recognise when it moves
+// Mix x and y using fixed numbers so the same position always gets the same brightness
 static unsigned texture(int x, int y)
 {
     if (x < 0 || x >= WORK_WIDTH || y < 0 || y >= WORK_HEIGHT) return 0;
@@ -135,152 +123,152 @@ static pixel_t make_pixel(uint32_t rgb, int x, int y, int width)
     return pixel;
 }
 
-static pixel_t transfer(pixel_stream &src, pixel_stream &dst, pixel_t input,
-                        uint32_t mode, int frame, int x, int y)
+// Keep the input queue, output queue and saved results together for each test
+struct TestIO {
+    pixel_stream src, dst;
+    std::array<uint32_t, SNAPSHOT_WORDS> snapshot = {};
+    uint32_t completed_id = 0;
+    uint32_t next_frame_id = 0;
+};
+
+static void transfer(TestIO &io, pixel_t input, uint32_t control, uint32_t request_id, int x, int y)
 {
-    src.write(input);
-    block_matching(src, dst, mode);
-    check(!dst.empty(), "missing output", frame, x, y);
-    pixel_t output = dst.read();
-    check(src.empty() && dst.empty(), "stream count", frame, x, y);
-    bool same_markers = output.user == input.user && output.last == input.last &&
-                        output.keep == input.keep && output.strb == input.strb &&
-                        output.id == input.id && output.dest == input.dest;
-    check(same_markers, "stream markers", frame, x, y);
-    check(output.data.range(31, 24) == input.data.range(31, 24), "upper byte", frame, x, y);
-    return output;
+    if (input.user) ++io.next_frame_id;
+    io.src.write(input);
+    block_matching(io.src, io.dst, control, request_id, io.completed_id, io.snapshot.data());
+    check(!io.dst.empty(), "missing output", io.next_frame_id - 1, x, y);
+    pixel_t output = io.dst.read();
+    check(io.src.empty() && io.dst.empty(), "stream count", io.next_frame_id - 1, x, y);
+    check(output.data == input.data && output.user == input.user && output.last == input.last &&
+          output.keep == input.keep && output.strb == input.strb &&
+          output.id == input.id && output.dest == input.dest,
+          "unchanged video and markers", io.next_frame_id - 1, x, y);
 }
 
-static void test_modes(pixel_stream &src, pixel_stream &dst, bool interfaces_only)
+static uint32_t video_pixel(const GrayFrame &frame, int x, int y)
 {
-    // 4 x 3 is just a small test size, deliberately different from the expected 720p frame
-    // Frame -1 in a failure message means one of these mode checks
-    constexpr int width = 4;
-    constexpr int height = 3;
-    const uint32_t modes[] = {MODE_BYPASS, MODE_INVERT, MODE_FLOW, MODE_FLOW | MODE_RESET};
-    for (uint32_t mode : modes) {
-        for (int y = 0; y < height; ++y) {
-            for (int x = 0; x < width; ++x) {
-                // Give each pixel a different value so ordering and inversion errors show up
-                pixel_t input = make_pixel(0x123400u + width * y + x, x, y, width);
-                uint32_t expected_mode = mode;
-                uint32_t control = mode;
-                if (interfaces_only) {
-                    // The cosim register driver runs independently of the stream
-                    // Keep one setting and send a few pixels without SOF while the write finishes
-                    control = MODE_INVERT;
-                    expected_mode = MODE_INVERT;
-                    if (mode == MODE_BYPASS) {
-                        input.user = 0;
-                        expected_mode = MODE_BYPASS;
-                    }
-                } else if (!input.user) {
-                    // Changing the register halfway through a frame must wait until the next SOF
-                    control ^= MODE_INVERT;
-                }
-                pixel_t output = transfer(src, dst, input, control, -1, x, y);
-                uint32_t expected = input.data.to_uint();
-                if (expected_mode & MODE_INVERT) expected ^= 0x00FFFFFFu; // Only the three RGB bytes should flip
-                check(output.data == expected, "mode and SOF latching", -1, x, y);
-            }
+    // Give skipped pixels a different pattern so the test catches sampling the wrong positions
+    uint32_t rgb = ((3 * x) & 255) | (((5 * y) & 255) << 8) | (((7 * (x + y)) & 255) << 16);
+    if (x % DOWNSAMPLE == 0 && y % DOWNSAMPLE == 0) {
+        int gray = frame[y / DOWNSAMPLE][x / DOWNSAMPLE];
+        if (gray >= 13 && gray <= 253) {
+            // Make R, G and B different while keeping the expected grayscale value
+            // The brightness changes cancel because 77*1 + 150*2 - 29*13 = 0
+            rgb = uint32_t(gray + 1) | (uint32_t(gray + 2) << 8) | (uint32_t(gray - 13) << 16);
+        } else {
+            rgb = uint32_t(gray) * 0x010101u;
         }
     }
+    return rgb;
 }
 
-static unsigned frame_pixel(int frame, int x, int y)
+// Send pixels one at a time, optionally stopping partway through to change a control
+// Once results are ready, read one saved word per pixel to imitate Python reading slowly
+// Check that the saved results stay unchanged while more video arrives
+static int feed_video(TestIO &io, const GrayFrame &frame, uint32_t control, uint32_t request_id,
+                      int begin = 0, int end = FRAME_WIDTH * FRAME_HEIGHT)
 {
-    // Shifts are in the smaller working image, where +x is right and +y is down
-    // Frames 0 to 1 move right two and up one, frames 1 to 2 stay still, then left three and down three
-    // These are chosen test motions, including both ends of the search range
-    const int shifts_x[] = {0, 2, 2, -1};
-    const int shifts_y[] = {0, -1, -1, 2};
-    if (frame >= 4) return 96; // From frame 4 onward use an arbitrary flat gray, which has no texture to match
-    return texture(x / DOWNSAMPLE - shifts_x[frame], y / DOWNSAMPLE - shifts_y[frame]);
-}
-
-// Return true when this pixel checked a motion vector at a block centre
-static bool check_motion(pixel_t input, pixel_t output, int frame, int x, int y)
-{
-    const int block_width = VIDEO_BLOCK_SIZE;
-    bool startup = frame < 3; // Two frames to capture the pair, then one frame to search it
-    bool no_motion = frame == 4 || frame >= 6; // Frame 4 displays the still pair, frames 6 and 7 have unreliable matches
-    bool incomplete_block = y >= BLOCK_ROWS * block_width;
-    if (startup || no_motion || incomplete_block) {
-        check(output.data == input.data, "expected unchanged pixel", frame, x, y);
+    bool holding = request_id != 0 && io.completed_id == request_id;
+    auto frozen = io.snapshot;
+    int first_ready = -1;
+    for (int index = begin; index < end; ++index) {
+        int x = index % FRAME_WIDTH;
+        int y = index / FRAME_WIDTH;
+        transfer(io, make_pixel(video_pixel(frame, x, y), x, y, FRAME_WIDTH), control, request_id, x, y);
+        if (request_id != 0 && io.completed_id == request_id && !holding) {
+            first_ready = index;
+            frozen = io.snapshot;
+            holding = true;
+        }
+        if (holding) {
+            check(io.completed_id == request_id && io.snapshot[index % SNAPSHOT_WORDS] == frozen[index % SNAPSHOT_WORDS],
+                  "snapshot changed during a slow read", io.next_frame_id - 1, x, y);
+        }
     }
-
-    bool motion_frame = frame == 3 || frame == 5; // The two known shifts become visible in these frames
-    bool block_centre = x % block_width == block_width / 2 &&
-                        y % block_width == block_width / 2;
-    // Skip one block at each edge because its shifted pixels can fall outside the image
-    bool interior_block = x >= block_width && x < (BLOCK_COLS - 1) * block_width &&
-                          y >= block_width && y < (BLOCK_ROWS - 1) * block_width;
-    if (!motion_frame || !block_centre || !interior_block) return false;
-
-    // Undo the display encoding: colour = gray/2 + 64 + 16*displacement
-    // Keep these expected values independent of the implementation so a changed tint is caught
-    // 255 masks one byte, shifting by 8 or 16 picks the green or blue byte
-    unsigned gray = input.data.range(7, 0).to_uint();
-    unsigned rgb = output.data.to_uint();
-    int encoded_dx = int(rgb & 255) - int(gray / 2) - 64;
-    int encoded_dy = int((rgb >> 8) & 255) - int(gray / 2) - 64;
-    int expected_dx = frame == 3 ? 2 : -3;
-    int expected_dy = frame == 3 ? -1 : 3;
-    check(encoded_dx == 16 * expected_dx && encoded_dy == 16 * expected_dy &&
-          ((rgb >> 16) & 255) == gray / 2 + 32, "motion direction/magnitude", frame, x, y);
-    return true;
+    if (holding) check(io.snapshot == frozen, "snapshot changed after publication", io.next_frame_id - 1, 0, 0);
+    return first_ready;
 }
 
-static void test_motion(pixel_stream &src, pixel_stream &dst, bool write_frames)
+// Restore a signed value from its stored byte, for example 255 means -1
+static int signed_byte(uint32_t value)
 {
-    // Eight frames let us see startup, both shifts, the still pair, and flat-image rejection
-    // Results appear three frames after the reference, so save frames 3 and 5 to see the shifts
-    int checked_vectors = 0;
+    int byte = value & 255;
+    return byte < 128 ? byte : byte - 256;
+}
+
+static void check_snapshot(const TestIO &io, const ReferenceMap &expected,
+                           uint32_t request_id, uint32_t older_id, uint32_t newer_id)
+{
+    check(io.completed_id == request_id, "completion ID", newer_id, 0, 0);
+    check(io.snapshot[0] == older_id && io.snapshot[1] == newer_id, "frame pair IDs", newer_id, 0, 0);
+    for (int index = 0; index < BLOCK_COUNT; ++index) {
+        uint32_t word = io.snapshot[SNAPSHOT_HEADER_WORDS + index];
+        const ReferenceMatch &match = expected[index];
+        // Decode the stored bytes here instead of reusing the hardware code, so packing mistakes get caught
+        check(signed_byte(word) == match.dx && signed_byte(word >> 8) == match.dy &&
+              bool((word >> 16) & 1) == match.confident && (word >> 17) == 0,
+              "reference vector, confidence, order or spare bits", newer_id, index % BLOCK_COLS, index / BLOCK_COLS);
+    }
+}
+
+static GrayFrame shifted_frame(int dx, int dy)
+{
+    GrayFrame frame;
+    for (int y = 0; y < WORK_HEIGHT; ++y) {
+        for (int x = 0; x < WORK_WIDTH; ++x) frame[y][x] = texture(x - dx, y - dy);
+    }
+    return frame;
+}
+
+static void reset_history(TestIO &io)
+{
+    transfer(io, make_pixel(0, 0, 0, FRAME_WIDTH), CONTROL_RESET, 0, 0, 0);
+    check(io.completed_id == 0, "reset invalidates the snapshot", io.next_frame_id - 1, 0, 0);
+}
+
+static void test_motion(TestIO &io)
+{
+    // Test movement, no movement, and images with no detail to match
+    std::array<GrayFrame, 8> frames;
+    frames[0] = shifted_frame(0, 0);
+    frames[1] = shifted_frame(2, -1);
+    frames[2] = frames[1];
+    frames[3] = shifted_frame(-1, 2);
+    for (int frame = 4; frame < 8; ++frame) {
+        for (auto &row : frames[frame]) row.fill(96);
+    }
+    uint32_t first_id = io.next_frame_id;
+    int known_vectors = 0;
     for (int frame = 0; frame < 8; ++frame) {
-        ReferenceMap map;
-        if (frame >= 3) {
-            GrayFrame older_frame, newer_frame;
-            for (int y = 0; y < WORK_HEIGHT; ++y) {
-                for (int x = 0; x < WORK_WIDTH; ++x) {
-                    older_frame[y][x] = frame_pixel(frame - 3, x * DOWNSAMPLE, y * DOWNSAMPLE);
-                    newer_frame[y][x] = frame_pixel(frame - 2, x * DOWNSAMPLE, y * DOWNSAMPLE);
-                }
-            }
-            map = match_frame_reference(older_frame, newer_frame);
-        }
-        std::ofstream image;
-        if (write_frames && (frame == 3 || frame == 5)) {
-            image.open(frame == 3 ? "motion_right_up.ppm" : "motion_left_down.ppm",
-                       std::ios::binary);
-            check(bool(image), "image file", frame, 0, 0);
-            // P6 is binary RGB, with three bytes per pixel and channel values up to 255
-            image << "P6\n" << FRAME_WIDTH << ' ' << FRAME_HEIGHT << "\n255\n";
-        }
-        for (int y = 0; y < FRAME_HEIGHT; ++y) {
-            for (int x = 0; x < FRAME_WIDTH; ++x) {
-                unsigned gray = frame_pixel(frame, x, y);
-                pixel_t input = make_pixel(gray * 0x010101u, x, y, FRAME_WIDTH); // Copy gray into R, G and B
-                pixel_t output = transfer(src, dst, input, MODE_FLOW, frame, x, y);
-                uint32_t expected = expected_pixel(input.data.to_uint(), map, frame >= 3, x, y);
-                check(output.data == expected, "reference output including border blocks", frame, x, y);
-                if (check_motion(input, output, frame, x, y)) ++checked_vectors;
-                if (image.is_open()) {
-                    unsigned rgb = output.data.to_uint();
-                    char bytes[] = {char(rgb), char(rgb >> 8), char(rgb >> 16)};
-                    image.write(bytes, 3);
+        // Any fresh nonzero ID works, 100 simply keeps these requests easy to recognise
+        uint32_t request = 100 + frame;
+        int ready_at = feed_video(io, frames[frame], CONTROL_RUN, request);
+        if (frame < 2) {
+            check(io.completed_id == 0, "warm-up must not publish", frame, 0, 0);
+        } else {
+            ReferenceMap expected = match_frame_reference(frames[frame - 2], frames[frame - 1]);
+            check_snapshot(io, expected, request, first_id + frame - 2, first_id + frame - 1);
+            check(ready_at > 0 && ready_at < FRAME_WIDTH * FRAME_HEIGHT - 1,
+                  "map must be ready during the matching frame", frame, 0, 0);
+            if (frame == 2 || frame == 4) {
+                for (int y = 1; y < BLOCK_ROWS - 1; ++y) {
+                    for (int x = 1; x < BLOCK_COLS - 1; ++x) {
+                        uint32_t word = io.snapshot[SNAPSHOT_HEADER_WORDS + y * BLOCK_COLS + x];
+                        check(signed_byte(word) == (frame == 2 ? 2 : -3) &&
+                              signed_byte(word >> 8) == (frame == 2 ? -1 : 3) && (word & (1u << 16)),
+                              "known displacement", frame, x, y);
+                        ++known_vectors;
+                    }
                 }
             }
         }
-        std::cout << "Frame " << frame << " passed.\n";
+        std::cout << "Motion frame " << frame << " passed\n";
     }
-    // Two motion frames, with one border block excluded from each side
-    check(checked_vectors == 2 * (BLOCK_COLS - 2) * (BLOCK_ROWS - 2),
-          "vector check coverage", 0, 0, 0);
-    std::cout << "PASS: " << checked_vectors << " numerical motion vectors, startup, "
-                 "stationary/uniform images, boundaries, modes, and stream metadata.\n";
+    // Two moving pairs, each with 38 interior columns and 20 interior rows, give 1520 checks
+    check(known_vectors == 1520, "known-vector coverage", 0, 0, 0);
 }
 
-// Place an exact translated block, optionally adding a known brightness error
+// Copy a block to a shifted position, optionally making every pixel a little brighter
 static void copy_shifted_block(const GrayFrame &older_frame, GrayFrame &newer_frame,
                                int x, int y, int dx, int dy, int brightness = 0)
 {
@@ -291,42 +279,42 @@ static void copy_shifted_block(const GrayFrame &older_frame, GrayFrame &newer_fr
     }
 }
 
-static void test_reference_cases(pixel_stream &src, pixel_stream &dst)
+static void make_reference_frames(GrayFrame &older_frame, GrayFrame &newer_frame)
 {
-    GrayFrame older_frame, newer_frame;
     for (int y = 0; y < WORK_HEIGHT; ++y) {
         for (int x = 0; x < WORK_WIDTH; ++x) {
             older_frame[y][x] = texture(x, y);
-            newer_frame[y][x] = 240; // A bright background keeps the planted matches distinct
+            newer_frame[y][x] = 240; // Bright background makes the copied blocks easier to identify
         }
     }
 
-    // Space blocks 24 pixels apart so their 14-wide search windows cannot overlap
-    // All 49 shifts, including a confident stationary match, fit into one pair of frames
+    // Make one example for each of the 49 possible shifts, including no movement
+    // Space them 24 pixels apart so each search sees only its own example
     for (int dy = -SEARCH_RADIUS; dy <= SEARCH_RADIUS; ++dy) {
         for (int dx = -SEARCH_RADIUS; dx <= SEARCH_RADIUS; ++dx) {
             int x = 16 + 24 * (dx + SEARCH_RADIUS);
             int y = 8 + 24 * (dy + SEARCH_RADIUS);
             copy_shifted_block(older_frame, newer_frame, x, y, dx, dy);
             ReferenceMatch match = match_block_reference(older_frame, newer_frame, x, y);
-            check(match.dx == dx && match.dy == dy && match.best_sad == 0 && match.confident &&
-                  match.show_motion == (dx != 0 || dy != 0), "reference displacement case", -2, x, y);
+            check(match.dx == dx && match.dy == dy && match.best_sad == 0 &&
+                  match.confident, "reference displacement case", -2, x, y);
         }
     }
 
-    // At the four corners, outward candidates must be skipped
-    // The bottom blocks can still move down three pixels into the four spare working-image rows
+    // At image corners, ignore shifts that would put part of a candidate outside the image
+    // The last block row has four grayscale rows below it, so downward shifts still fit there
     for (int y : {0, (BLOCK_ROWS - 1) * BLOCK_SIZE}) {
         for (int x : {0, (BLOCK_COLS - 1) * BLOCK_SIZE}) {
             int dx = x == 0 ? SEARCH_RADIUS : -SEARCH_RADIUS;
             copy_shifted_block(older_frame, newer_frame, x, y, dx, SEARCH_RADIUS);
             ReferenceMatch match = match_block_reference(older_frame, newer_frame, x, y);
-            check(match.dx == dx && match.dy == SEARCH_RADIUS && match.show_motion,
+            check(match.dx == dx && match.dy == SEARCH_RADIUS && match.confident,
                   "reference corner case", -2, x, y);
         }
     }
 
-    // Seven independent cases use the right-hand strip, outside the displacement grid
+    // Put seven confidence tests on the right, away from the shift examples above
+    // Their coordinates just keep the test patterns from overlapping
     const int case_x = 208;
     for (int contrast : {15, 16}) {
         int y = contrast == 15 ? 8 : 32;
@@ -337,7 +325,7 @@ static void test_reference_cases(pixel_stream &src, pixel_stream &dst)
         }
         copy_shifted_block(older_frame, newer_frame, case_x, y, 1, 0);
         ReferenceMatch match = match_block_reference(older_frame, newer_frame, case_x, y);
-        check(match.best_sad == 0 && match.show_motion == (contrast == 16),
+        check(match.best_sad == 0 && match.confident == (contrast == 16),
               "contrast threshold", -2, case_x, y);
     }
 
@@ -356,8 +344,8 @@ static void test_reference_cases(pixel_stream &src, pixel_stream &dst)
           repeated.best_sad == 0 && repeated.second_sad == 0 && !repeated.confident,
           "equal-score tie order", -2, case_x, repeated_y);
 
-    // A horizontal ramp changes by one per pixel, so a one-pixel error scores exactly 64
-    // A steeper vertical ramp prevents equally good matches in neighbouring rows
+    // Increase brightness by 1 for each step to the right, so a one-pixel error adds 64 to SAD
+    // Increase it by 16 for each step down, so shifting to another row gives a worse match
     for (int gap : {63, 64}) {
         int y = gap == 63 ? 104 : 80;
         for (int row = -SEARCH_RADIUS; row < BLOCK_SIZE + SEARCH_RADIUS; ++row) {
@@ -368,10 +356,11 @@ static void test_reference_cases(pixel_stream &src, pixel_stream &dst)
                 }
             }
         }
-        if (gap == 63) ++newer_frame[y][case_x]; // Improve only the runner-up by one
+        // Lower the second-best score from 64 to 63 to test just below the confidence threshold
+        if (gap == 63) ++newer_frame[y][case_x];
         ReferenceMatch match = match_block_reference(older_frame, newer_frame, case_x, y);
         check(match.dx == 1 && match.dy == 0 && match.best_sad == 0 && match.second_sad == gap &&
-              match.show_motion == (gap == 64), "score-gap threshold", -2, case_x, y);
+              match.confident == (gap == 64), "score-gap threshold", -2, case_x, y);
     }
 
     for (int error : {24, 25}) {
@@ -383,53 +372,120 @@ static void test_reference_cases(pixel_stream &src, pixel_stream &dst)
         }
         copy_shifted_block(older_frame, newer_frame, case_x, y, 1, 0, error);
         ReferenceMatch match = match_block_reference(older_frame, newer_frame, case_x, y);
-        check(match.best_sad == BLOCK_SIZE * BLOCK_SIZE * error && match.show_motion == (error == 24),
+        check(match.best_sad == BLOCK_SIZE * BLOCK_SIZE * error && match.confident == (error == 24),
               "mean-error threshold", -2, case_x, y);
     }
+}
 
-    ReferenceMap map = match_frame_reference(older_frame, newer_frame);
-    transfer(src, dst, make_pixel(0, 0, 0, FRAME_WIDTH), MODE_RESET, -2, 0, 0);
-    // Frame 3 displays motion from frames 0 to 1, and frame 8 displays motion from frames 5 to 6
-    // Reset on frame 4 must discard both the old map and the captured history
-    for (int frame = 0; frame < 9; ++frame) {
-        uint32_t mode = frame == 4 ? MODE_RESET : MODE_FLOW;
-        if (frame == 8) mode |= MODE_INVERT; // Inversion happens after the motion tint
-        bool show_map = frame == 3 || frame == 8;
-        for (int y = 0; y < FRAME_HEIGHT; ++y) {
-            for (int x = 0; x < FRAME_WIDTH; ++x) {
-                uint32_t rgb = ((3 * x) & 255) | (((5 * y) & 255) << 8) | (((7 * (x + y)) & 255) << 16);
-                bool older_input = frame == 0 || frame == 5;
-                bool newer_input = frame == 1 || frame == 6;
-                if ((older_input || newer_input) && x % DOWNSAMPLE == 0 && y % DOWNSAMPLE == 0) {
-                    int gray = (older_input ? older_frame : newer_frame)[y / DOWNSAMPLE][x / DOWNSAMPLE];
-                    // Different RGB channels with exactly this grayscale value
-                    // 77*1 + 150*2 - 29*13 = 0, so the weighted result is still gray
-                    rgb = uint32_t(gray + 1) | (uint32_t(gray + 2) << 8) | (uint32_t(gray - 13) << 16);
-                }
-                pixel_t input = make_pixel(rgb, x, y, FRAME_WIDTH);
-                pixel_t output = transfer(src, dst, input, mode, frame, x, y);
-                uint32_t expected = expected_pixel(input.data.to_uint(), map, show_map, x, y);
-                if (mode & MODE_INVERT) expected ^= 0x00FFFFFFu;
-                check(output.data == expected, "reference cases and reset recovery", frame, x, y);
-            }
-        }
-        std::cout << "Reference frame " << frame << " passed.\n";
-    }
-    std::cout << "PASS: all 49 shifts, corners, ties, confidence thresholds, RGB sampling, and reset recovery.\n";
+static void test_reference_cases(TestIO &io, const GrayFrame &older_frame, const GrayFrame &newer_frame)
+{
+    reset_history(io);
+    uint32_t first_id = io.next_frame_id;
+    ReferenceMap expected = match_frame_reference(older_frame, newer_frame);
+    feed_video(io, older_frame, CONTROL_RUN, 200);
+    feed_video(io, newer_frame, CONTROL_RUN, 200);
+    int ready_at = feed_video(io, older_frame, CONTROL_RUN, 200);
+    check(ready_at > 0, "reference map was not published", first_id + 2, 0, 0);
+    check_snapshot(io, expected, 200, first_id, first_id + 1);
+
+    // Keep the same request ID and check that later video cannot overwrite the saved result
+    auto frozen = io.snapshot;
+    feed_video(io, newer_frame, CONTROL_RUN, 200);
+    feed_video(io, newer_frame, CONTROL_RUN, 200);
+    check(io.snapshot == frozen, "absent reader must not lose the map", io.next_frame_id - 1, 0, 0);
+    std::cout << "PASS: all 49 shifts, corners, ties, thresholds, stationary confidence and RGB sampling\n";
+}
+
+static void test_requests_and_recovery(TestIO &io, const GrayFrame &frame)
+{
+    // Interrupt after some vectors have been saved, well before the whole map is ready
+    const int change_at = 20000;
+    ReferenceMap stationary = match_frame_reference(frame, frame);
+
+    // Start request 201, then write request 0 partway through the frame to cancel it
+    feed_video(io, frame, CONTROL_RUN, 201, 0, change_at);
+    check(io.completed_id == 0, "partial map was published", io.next_frame_id - 1, 0, 0);
+    auto cancelled = io.snapshot;
+    feed_video(io, frame, CONTROL_RUN, 0, change_at);
+    check(io.completed_id == 0 && io.snapshot == cancelled, "cancellation", io.next_frame_id - 1, 0, 0);
+
+    // Change the request ID while work is in progress
+    // The old request must stop, and the new one must wait for the next frame
+    feed_video(io, frame, CONTROL_RUN, 202, 0, change_at);
+    feed_video(io, frame, CONTROL_RUN, 203, change_at);
+    check(io.completed_id == 0, "replacement must wait for SOF", io.next_frame_id - 1, 0, 0);
+    uint32_t matching_id = io.next_frame_id;
+    feed_video(io, frame, CONTROL_RUN, 203);
+    check_snapshot(io, stationary, 203, matching_id - 2, matching_id - 1);
+
+    // Disable matching partway through a frame
+    // The current frame should finish, and matching should stop when the next frame starts
+    feed_video(io, frame, CONTROL_RUN, 204, 0, change_at);
+    feed_video(io, frame, 0, 204, change_at);
+    check_snapshot(io, stationary, 204, io.next_frame_id - 3, io.next_frame_id - 2);
+    auto frozen = io.snapshot;
+    feed_video(io, frame, 0, 205);
+    check(io.completed_id == 0 && io.snapshot == frozen, "disabled capture", io.next_frame_id - 1, 0, 0);
+
+    uint32_t first_id = io.next_frame_id;
+    feed_video(io, frame, CONTROL_RUN, 205);
+    feed_video(io, frame, CONTROL_RUN, 205);
+    check(io.completed_id == 0, "history after disable", io.next_frame_id - 1, 0, 0);
+    feed_video(io, frame, CONTROL_RUN, 205);
+    check_snapshot(io, stationary, 205, first_id, first_id + 1);
+
+    // Reset while results are unfinished, then check that two new frames are needed before matching
+    feed_video(io, frame, CONTROL_RUN, 206, 0, change_at);
+    reset_history(io);
+    first_id = io.next_frame_id;
+    feed_video(io, frame, CONTROL_RUN, 207);
+    feed_video(io, frame, CONTROL_RUN, 207);
+    check(io.completed_id == 0, "reset warm-up", io.next_frame_id - 1, 0, 0);
+    feed_video(io, frame, CONTROL_RUN, 207);
+    check_snapshot(io, stationary, 207, first_id, first_id + 1);
+
+    // Mark the end of a line too early, this frame must be discarded and its result must not be completed
+    feed_video(io, frame, CONTROL_RUN, 208, 0, change_at);
+    int x = change_at % FRAME_WIDTH, y = change_at / FRAME_WIDTH;
+    pixel_t bad_pixel = make_pixel(video_pixel(frame, x, y), x, y, FRAME_WIDTH);
+    bad_pixel.last = true;
+    transfer(io, bad_pixel, CONTROL_RUN, 208, x, y);
+    feed_video(io, frame, CONTROL_RUN, 208, change_at + 1);
+    check(io.completed_id == 0, "bad geometry must not publish", io.next_frame_id - 1, 0, 0);
+    first_id = io.next_frame_id;
+    feed_video(io, frame, CONTROL_RUN, 208);
+    feed_video(io, frame, CONTROL_RUN, 208);
+    check(io.completed_id == 0, "bad frame must not enter history", io.next_frame_id - 1, 0, 0);
+    feed_video(io, frame, CONTROL_RUN, 208);
+    check_snapshot(io, stationary, 208, first_id, first_id + 1);
+    std::cout << "PASS: cancellation, replacement, SOF control, reset, malformed frames and recovery\n";
 }
 
 int main(int argc, char **argv)
 {
-    const bool write_frames = argc == 2 && std::string(argv[1]) == "--write-frames";
-    const bool interfaces_only = argc == 2 && std::string(argv[1]) == "--interfaces-only";
-    pixel_stream src, dst;
-    test_modes(src, dst, interfaces_only);
-    if (interfaces_only) {
-        // Vitis preloads a transaction per pixel, so keep its RTL test short
-        std::cout << "PASS: fixed-register RGB inversion and stream metadata.\n";
-    } else {
-        test_motion(src, dst, write_frames);
-        test_reference_cases(src, dst);
+    const std::string option = argc == 2 ? argv[1] : "";
+    if (option == "--interfaces-only") {
+        // Vitis writes the whole snapshot array to simulation files for every pixel we send
+        // A full frame has 1280 * 720 pixels, so use only 48 here to keep those files small
+        // Matching stays off, this only checks that pixels and their flags pass through unchanged
+        // Run without this option to check motion vectors and requests directly in C++
+        TestIO io;
+        for (int i = 0; i < 48; ++i) {
+            pixel_t pixel = make_pixel(0x123400u + i, i % 4, i / 4, 4);
+            transfer(io, pixel, 0, 0, i % 4, i / 4);
+        }
+        check(io.completed_id == 0, "idle interface", 0, 0, 0);
+        std::cout << "PASS: video forwarding and idle snapshot interface\n";
+        return 0;
     }
+
+    GrayFrame older_frame, newer_frame;
+    make_reference_frames(older_frame, newer_frame);
+    check(option.empty(), "unknown testbench option", 0, 0, 0);
+    TestIO io;
+    test_motion(io);
+    test_reference_cases(io, older_frame, newer_frame);
+    test_requests_and_recovery(io, newer_frame);
+    std::cout << "PASS: direct reference vectors, coherent snapshots and unchanged video\n";
     return 0;
 }

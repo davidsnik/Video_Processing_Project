@@ -14,10 +14,9 @@ logs/
 .cache/
 compile_commands.json
 
-# Local Vitis workspace state; retain the tool version for collaborators.
+# Local Vitis workspace state
 .vitisWorkspace.json
-/_ide/*
-!/_ide/version.ini
+/_ide/
 
-# Optional C++ testbench image exports.
+# Generated images from earlier simulation runs
 *.ppm

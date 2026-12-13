@@ -1,4 +1,4 @@
-# Reuse the supplied base design and its course-specific peripheral cleanup.
+# Reuse the supplied base design and its course-specific peripheral cleanup
 set project [file dirname [file normalize [info script]]]
 set course [file normalize $project/../../0-provided_files/PYNQ-Z2/overlay/boards]
 set build $project/build
@@ -34,19 +34,20 @@ if {[llength [get_bd_cells -quiet ps7_0]] == 0} {error "Course base design was n
 set cleanup [read_text $course/Pynq-Z2/base/run.tcl]
 eval [string range $cleanup [string first {# Arduino} $cleanup] [expr {[string first {# Make wrapper} $cleanup] - 1}]]
 # The supplied receiver uses range 1 (120-240 MHz). 720p60 needs range 2:
-# 74.25 MHz * 10 / 2 = 371.25 MHz serial clock, with a legal 742.5 MHz VCO.
+# 74.25 MHz * 10 / 2 = 371.25 MHz serial clock, with a legal 742.5 MHz VCO
 set_property CONFIG.kClkRange 2 [get_bd_cells video/hdmi_in/frontend/dvi2rgb_0]
-# This clock is already driven by PS FCLK0, not an external input pin.
+# This clock is already driven by PS FCLK0, not an external input pin
 set_property CONFIG.PRIM_SOURCE No_buffer [get_bd_cells clk_wiz_10MHz]
 
-# Insert the accelerator before the video DMA. TLAST continues to mean EOL.
+# Insert the accelerator before the video DMA, TLAST continues to mean EOL
 create_bd_cell -type ip -vlnv xilinx.com:hls:block_matching:1.0 video/block_matching_0
 set input_pin [get_bd_intf_pins video/axi_vdma/S_AXIS_S2MM]
 disconnect_bd_intf_net [get_bd_intf_nets -of_objects $input_pin] $input_pin
 connect_bd_intf_net [get_bd_intf_pins video/hdmi_in/out_stream] [get_bd_intf_pins video/block_matching_0/src]
 connect_bd_intf_net [get_bd_intf_pins video/block_matching_0/dst] $input_pin
 
-# M00..M09 belong to the supplied video design. Add M10 for our register.
+# M00 to M09 belong to the supplied video design, M10 carries our controls and snapshot RAM
+# The snapshot is inside the HLS AXI-Lite slave, so it needs no separate DMA or memory connection
 set_property CONFIG.NUM_MI 11 [get_bd_cells video/axi_interconnect_0]
 connect_bd_intf_net [get_bd_intf_pins video/axi_interconnect_0/M10_AXI] [get_bd_intf_pins video/block_matching_0/s_axi_control]
 connect_bd_net [get_bd_pins video/clk_142M] [get_bd_pins video/block_matching_0/ap_clk] [get_bd_pins video/axi_interconnect_0/M10_ACLK]
@@ -56,10 +57,10 @@ validate_bd_design
 save_bd_design
 add_files -norecurse [make_wrapper -files [get_files base.bd] -top]
 set_property top base_wrapper [current_fileset]
-# Keep the course's pin assignments, but constrain our actual HDMI input rate.
+# Keep the course's pin assignments, but constrain our actual HDMI input rate
 set xdc [read_text $course/Pynq-Z2/base/vivado/constraints/base.xdc]
 set xdc [string map [list {8.334 -waveform {0.000 4.167}} {13.468013 -waveform {0.000 6.7340065}}] $xdc]
-# run.tcl removes these connectors; retain only constraints for surviving ports.
+# run.tcl removes these connectors, retain only constraints for surviving ports
 set retained {}
 foreach line [split $xdc "\n"] {
     if {![regexp {get_ports.*(pmoda_|pmodb_|arduino_|rpi_gpio_|Vaux)} $line]} {
@@ -72,9 +73,10 @@ puts $f $xdc
 close $f
 add_files -fileset constrs_1 $build/video_720p.xdc
 generate_target all [get_files base.bd]
-# Serial and pixel clocks both originate in axi_dynclk's MMCM. Let Vivado
-# derive their relationship through BUFIO/BUFR. This legacy scoped XDC instead
-# invents a path from the divided pixel clock back to the serial clock.
+# Serial and pixel clocks both originate in axi_dynclk's MMCM, so Vivado can
+# derive their relationship through BUFIO/BUFR
+# This legacy scoped XDC instead
+# invents a path from the divided pixel clock back to the serial clock
 set legacy_clock [get_files -all -quiet *rgb2dvi_clocks.xdc]
 if {[llength $legacy_clock] != 1} {error "Cannot identify legacy output-clock constraint"}
 set_property USED_IN_SYNTHESIS false $legacy_clock

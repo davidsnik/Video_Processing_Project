@@ -2,5 +2,4 @@
 /build/
 
 # Local component IDE state
-/_ide/*
-!/_ide/version.ini
+/_ide/
