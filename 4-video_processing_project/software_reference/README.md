@@ -13,7 +13,7 @@ The model was written before `block_matching/` (13 Dec) was on GitHub, so it sta
 | (0,0) | Can be trusted ("reliably not moving") | Never shown |
 | Output | 880 vectors + trusted bit, snapshot encoding | Colour overlay |
 
-Every script takes `--rules hls` or `--rules ref` (default `ref` for backward compatibility). Nothing has been agreed with the hardware side yet: see `RULES_TO_AGREE.md`.
+Every script takes `--rules hls` or `--rules ref` (default `ref` for backward compatibility). `RULES_TO_AGREE.md` lists the rules now followed, why the values look reasonable, and the open decisions (threshold registers, two optional improvements re-measured on top of the hardware rules). Not yet confirmed in a meeting with the hardware side.
 
 ## Check against the HLS code (15 Dec)
 
@@ -79,6 +79,8 @@ File: `results/real_video_check_hls.txt`.
 | ![](results/hls_arrows_street.jpg) | ![](results/hls_arrows_intersection.jpg) |
 | **Crosswalk** | **Walking** |
 | ![](results/hls_arrows_crosswalk.jpg) | ![](results/hls_arrows_walking.jpg) |
+
+**Demo video:** [`results/hls_arrows_demo_2x2.mp4`](results/hls_arrows_demo_2x2.mp4), all four clips side by side, 120 consecutive frames played at 30 fps (half speed for the 60 fps clips).
 
 Arrow = trusted moving vector (drawn 4× longer than the motion), blue dot = trusted "not moving", nothing = not trusted. Made with `demo_arrows.py`, drawn in the same way as the notebook.
 
