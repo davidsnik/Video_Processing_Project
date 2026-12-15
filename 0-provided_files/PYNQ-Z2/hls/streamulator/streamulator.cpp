@@ -64,7 +64,6 @@ void processStream (pixel_stream &src, pixel_stream &dst)
 		stream(src, dst, frame);
 
 		pixel++;
-		std::cout << "Pixel:" << pixel << std::endl;
 		if (pixel >= WIDTH*HEIGHT)
 		{
 			pixel = 0;
@@ -209,6 +208,7 @@ int main ()
 			loadFrame(INPUT_DIR + filename, srcStream, reps);
 
 		processStream(srcStream, procStream);
+		saveFrame(procStream, OUTPUT_DIR + filename);
 
 #ifndef RAW_FILENAME
 		delay = syncStream(procStream, syncedStream);
