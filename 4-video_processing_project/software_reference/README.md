@@ -4,16 +4,16 @@ Python (NumPy) model of full-search block matching, plus scripts for test data, 
 
 ## Two rule sets
 
-The model was written before `block_matching/` (13 Dec) was on GitHub, so it started with its own rules. It now has both:
+The model was written before `block_matching/` (13 Dec) was on GitHub, so it started with its own rules. It now has both. **The hardware rules are the main ones**: they are what will run on the FPGA. The original rules are kept for comparison.
 
-| | `rules="ref"` (default) | `rules="hls"` |
+| | `rules="hls"` (hardware, main) | `rules="ref"` (original software design) |
 |---|---|---|
-| Purpose | Original software design; all accuracy results below use it | Same rules as `block_matching.cpp`, to check the hardware |
-| Downsampling | Mean of each 4×4 tile | Every 4th pixel of every 4th row |
-| Confidence | texture ≥ 128, gap ≥ 32, best ≤ 2000, (0,0) never shown | max − min ≥ 16, gap ≥ 64, best ≤ 1536, (0,0) allowed |
-| Output | Colour overlay | 880 vectors + confidence bits, same encoding as the snapshot RAM |
+| Downsampling | Every 4th pixel of every 4th row | Mean of each 4×4 tile |
+| Trusted if | max − min ≥ 16, gap ≥ 64, best ≤ 1536 | texture sum ≥ 128, gap ≥ 32, best ≤ 2000 |
+| (0,0) | Can be trusted ("reliably not moving") | Never shown |
+| Output | 880 vectors + trusted bit, snapshot encoding | Colour overlay |
 
-Nothing has been agreed with the hardware side yet. `RULES_TO_AGREE.md` lists every rule, what each code does today, and what needs a decision.
+Every script takes `--rules hls` or `--rules ref` (default `ref` for backward compatibility). Nothing has been agreed with the hardware side yet: see `RULES_TO_AGREE.md`.
 
 ## Check against the HLS code (15 Dec)
 
@@ -26,16 +26,94 @@ The teammate's `block_matching()` (commit `84c863f`) was run unchanged in Vitis 
 
 So `rules="hls"` can stand in for the hardware: tests and threshold experiments can run in Python and the results will be the same on the FPGA. Full output: `results/hls_check_csim.txt`. Four of the 36 pairs join two different sequences; they still match.
 
-Moving vectors marked confident on two hard synthetic cases (first 6 frames, border blocks excluded):
+## Results with the hardware rules (15 Dec)
 
-| Test | `rules="ref"` | `rules="hls"` |
+### Synthetic tests (known motion, made from the course's `parrot.png`)
+
+`wrong shown` = blocks a viewer would see with a wrong vector. Inner blocks, 11 frame pairs per test.
+
+| Test | Hardware rules: right / wrong shown | Original rules: right / wrong shown |
 |---|---|---|
-| Nothing moves | 0.0% | 0.0% |
-| Brightness ×1.2 every other frame (should be 0%) | 30.8% | 10.7% |
-| Shift of 4, outside the range (all wrong) | 41.1% | 19.5% |
-| Shift within range (correct) | 84.4% | 69.8% |
+| Whole picture shifts within ±3 | 69.9% / 0.0% | 84.6% / 0.0% |
+| Nothing moves | 70.1% (trusted "not moving") / 0.0% | (0,0) never shown / 0.0% |
+| Patch moves on still background | inside 100% / 0%; background 69.3% / 0% | inside 100% / 0% |
+| Brightness ×1.2 every other frame, nothing moves | 8.6% / **10.7%** | 0% / **30.7%** |
+| Shift of 4 (outside ±3), every vector wrong | 0% / **19.4%** | 0% / **40.6%** |
+| Half-pixel motion | 6.3% / 0.9% | 6.2% / 1.5% |
+| Flat area, stripes | nothing shown | nothing shown |
 
-The hardware thresholds are stricter: fewer false vectors, but also fewer correct ones.
+Files: `results/accuracy_parrot_hls.csv`, `results/accuracy_parrot_ref.csv`.
+
+### Middlebury (real scenes with ground-truth flow)
+
+Error in vector units (1 unit = 4 video pixels). `wrong>1` = shown blocks more than 1 unit off.
+
+| Sequence | Hardware: shown / error of shown / wrong>1 | Original: shown / error of shown / wrong>1 |
+|---|---|---|
+| Dimetrodon | 19.7% / 0.48 / 0.0% | 30.1% / 0.48 / 0.5% |
+| Grove2 | 58.8% / 0.47 / 2.1% | 70.3% / 0.49 / 3.2% |
+| Grove3 | 71.7% / 0.57 / 10.4% | 74.1% / 0.60 / 11.8% |
+| Hydrangea | 74.7% / 0.22 / 0.5% | 82.7% / 0.23 / 1.0% |
+| RubberWhale | 45.9% / 0.35 / 0.7% | 48.7% / 0.42 / 1.9% |
+| Venus | 39.5% / 0.46 / 4.3% | 48.0% / 0.53 / 7.9% |
+| Urban2 (35% of motion outside ±3) | 21.6% / 2.09 / 7.6% | 31.6% / 3.22 / 16.3% |
+| Urban3 (53% of motion outside ±3) | 17.6% / 2.44 / 11.7% | 28.4% / 2.36 / 18.3% |
+
+Files: `results/accuracy_middlebury_hls.csv`, `results/accuracy_middlebury_ref.csv`. Middlebury images are 640×480 scaled to 720p, so their motion is also scaled about 2×.
+
+### Real 720p video (no ground truth)
+
+Four free Pexels clips at 50–60 frames per second, 120 consecutive frames each (no frames skipped, as with live HDMI). Real video has no answer, so `check_real_video.py` compares with OpenCV's Farneback flow, an independent method. Farneback is not ground truth either; agreement only means two different methods say the same.
+
+| Clip | Camera | Trusted | Arrows shown | Arrows agreeing with Farneback |
+|---|---|---|---|---|
+| Quiet street, passing car | fixed | 41.7% | 0.4% | 87% |
+| Busy intersection, cyclist and cars | fixed | 62.7% | 14.1% | **49%** |
+| People on a crosswalk | moving | 77.2% | 48.7% | 98% |
+| Close-up of walking feet | moving (tracking) | 30.4% | 25.0% | 84% |
+
+File: `results/real_video_check_hls.txt`.
+
+| Quiet street | Busy intersection |
+|---|---|
+| ![](results/hls_arrows_street.jpg) | ![](results/hls_arrows_intersection.jpg) |
+| **Crosswalk** | **Walking** |
+| ![](results/hls_arrows_crosswalk.jpg) | ![](results/hls_arrows_walking.jpg) |
+
+Arrow = trusted moving vector (drawn 4× longer than the motion), blue dot = trusted "not moving", nothing = not trusted. Made with `demo_arrows.py`, drawn in the same way as the notebook.
+
+What they show:
+- Fixed camera, plain scene: the background stays still and clean.
+- Busy intersection: the cyclist and the red car get correct arrows, but **buildings with repeating windows produce wrong vertical arrows**. This is a limit of block matching (several positions look the same), not a coding error.
+- Moving camera: near and far parts move in opposite directions (parallax). The arrows follow this, and Farneback agrees.
+
+### Summary
+
+- Works well: slow motion of textured objects, a still background, camera motion within ±12 video pixels per frame.
+- Weak: repeating patterns (windows, fences), motion beyond ±12 pixels per frame, brightness changes.
+- The hardware rules show fewer vectors than the original rules, but also about half as many wrong ones.
+
+## Are the hardware thresholds reasonable?
+
+`threshold_study.py` changes one threshold at a time from the hardware values and measures right and wrong shown blocks (`results/threshold_study_hls.csv`). It shows the trade-off; it does not pick values.
+
+| Change | Middlebury right / wrong | Brightness test wrong | Too-fast test wrong |
+|---|---|---|---|
+| **Hardware: contrast 16, gap 64, max SAD 1536** | **38.0% / 4.8%** | **10.7%** | **19.4%** |
+| gap 32 | 47.2% / 8.6% | 24.0% | 35.2% |
+| gap 128 | 24.8% / 2.0% | 2.7% | 10.1% |
+| contrast 8 | 39.9% / 4.8% | 11.9% | 19.4% |
+| contrast 32 | 30.5% / 4.7% | 6.9% | 18.5% |
+| max SAD 1024 | 37.1% / 3.9% | 8.0% | 15.9% |
+| max SAD 2048 | 38.1% / 5.0% | 11.6% | 20.5% |
+| 4×4 mean instead of subsampling | 34.0% / 4.0% | 12.3% | 21.2% |
+
+Findings:
+- **The gap is the main setting.** Doubling or halving it trades right vectors against wrong ones roughly one for one. 64 is a middle choice.
+- **Contrast 16** removes few wrong vectors on these tests; lowering it to 8 gives slightly more right vectors. These test images have no camera noise, and on a real camera the contrast test also rejects noisy flat areas, so 16 is a safe value.
+- **Max SAD** matters little between 1024 and 2048.
+- **4×4 mean with the same thresholds** is not better here: averaging smooths the image, so the gaps get smaller and fewer blocks pass. It might help with camera noise, which these tests cannot measure.
+- Conclusion: the hardware values are a reasonable middle. If wrong arrows are a problem in the demo, raise the gap first. This needs a new bitstream unless the thresholds become registers (`RULES_TO_AGREE.md`, D7).
 
 ## Files
 
@@ -43,13 +121,16 @@ The hardware thresholds are stricter: fewer false vectors, but also fewer correc
 |---|---|
 | `of_ref.py` | The model. `flow_between(prev, cur, rules="ref" or "hls")`, `flow_hls()`, `encode_snapshot()` / `decode_snapshot()`, colour overlay. Integer-only. `python of_ref.py` runs a self-test |
 | `gen_test.py` | Synthetic test sequences with known motion (12 frames each, with `frames.txt` for streamulator and `gt.json`); frame extraction from video or `.y4m` |
-| `view.py` | Overlay on a folder of frames; threshold sweep; histograms |
-| `eval.py` | Accuracy on the synthetic tests |
-| `eval_middlebury.py` | Endpoint error on the Middlebury flow data set (ground truth) |
+| `view.py` | Colour overlay on a folder of frames (`--rules hls` or `ref`); threshold sweep; histograms |
+| `eval.py` | Accuracy on the synthetic tests (`--rules`) |
+| `eval_middlebury.py` | Endpoint error on the Middlebury flow data set (ground truth) (`--rules`) |
 | `bench.py` | Software speed with per-stage timing; same script for PC and PYNQ ARM |
 | `param_sweep.py` | Downsample 4 or 8 × radius 2, 3, 4 |
 | `compare_hls.py` | Pixel comparison of streamulator output pictures. **Not useful for the current HLS block**, which does not change the picture; use `hls_check/` |
 | `hls_check/` | Runs `block_matching()` in C simulation on PNG frames, dumps every snapshot, compares the vectors with `rules="hls"` |
+| `threshold_study.py` | Hardware rules: change one threshold at a time, count right and wrong vectors |
+| `demo_arrows.py` | PC demo of what the board will show: hardware rules, arrows drawn on a 720p video |
+| `check_real_video.py` | Real video without ground truth: compare with OpenCV Farneback flow |
 | `experiments.py`, `experiments_filters.py` | Trials of optional improvements (not agreed) |
 | `RULES_TO_AGREE.md` | Every rule shared by software and hardware, and what needs a decision |
 | `change_proposal.md` | Two optional changes with data: block-mean removal, rim rejection |
@@ -57,17 +138,13 @@ The hardware thresholds are stricter: fewer false vectors, but also fewer correc
 
 Install: `pip install -r requirements.txt`. Test data is not in the repo (`data/` is ignored); see "Data".
 
-## Results so far (`rules="ref"`, default thresholds)
+## Earlier results with the original rules (`rules="ref"`)
 
-- Synthetic whole-picture shifts within ±3: 100% correct. Static scene: no vectors shown.
-- Middlebury pairs with motion in range: mean endpoint error 0.3–0.6 working pixels (`results/accuracy_middlebury.csv`).
-- Native 720p test videos (Xiph.org): with a static camera the background stays clean.
-- PC speed (Python, full pipeline incl. overlay): about 15–24 flow updates per second.
-- Known weaknesses: brightness changes (≈30% false vectors at ×1.2), motion above 12 px/frame (wrong vectors), integer precision only. `change_proposal.md` has two low-cost fixes and their side effects.
+- Synthetic shifts within ±3: 100% correct. Static scene: no vectors shown.
+- PC speed (Python, full pipeline incl. overlay): about 12–24 flow updates per second.
+- `change_proposal.md`: two optional fixes (brightness, too-fast), measured with these rules.
 
-These numbers have not been re-measured with `rules="hls"`.
-
-## Example overlays (`rules="ref"`, default thresholds)
+### Colour overlays
 
 Colour = direction of motion (one colour per (dx, dy)); uncoloured blocks are not confident or not moving.
 
@@ -96,3 +173,4 @@ Not committed. To reproduce:
 - Synthetic: `python gen_test.py synth data/synth --image <photo>` (the course's `parrot.png` works).
 - Middlebury: `other-color-allframes.zip` and `other-gt-flow.zip` from https://vision.middlebury.edu/flow/data/
 - Xiph test videos (1280×720 `.y4m`): https://media.xiph.org/video/derf/ , then `python gen_test.py y4m <file> data/real/<name>`
+- Pexels clips (free licence), 1280×720 files: quiet street https://www.pexels.com/video/peaceful-residential-street-with-passing-cars-39745438/ , intersection https://www.pexels.com/video/a-busy-downtown-intersection-in-montreal-4586095/ , crosswalk https://www.pexels.com/video/a-group-of-people-walking-across-a-street-with-a-sign-that-says-walkway-26178925/ , walking https://www.pexels.com/video/a-person-wearing-denim-jeans-and-brown-boots-7608207/ . Then `python demo_arrows.py <clip>.mp4 out/ --start 60` and `python check_real_video.py <clip>.mp4`.

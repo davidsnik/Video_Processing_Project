@@ -112,17 +112,48 @@ def contrast(prev, b=B):
     return (blk.max(axis=(1, 3)).astype(np.int16) - blk.min(axis=(1, 3))).astype(np.uint8)
 
 
-def confident_hls(best, second, con):
-    """HLS confidence: enough contrast, distinct best match, close match. (0,0) is allowed."""
-    return ((con.astype(np.int32) >= HLS_MIN_CONTRAST)
-            & (second.astype(np.int32) - best >= HLS_MIN_SAD_GAP)
-            & (best.astype(np.int32) <= HLS_MAX_SAD))
+def confident_hls(best, second, con, min_contrast=HLS_MIN_CONTRAST, min_gap=HLS_MIN_SAD_GAP,
+                  max_sad=HLS_MAX_SAD):
+    """HLS confidence: enough contrast, distinct best match, close match. (0,0) is allowed.
+    The keyword arguments exist only for threshold studies; the hardware uses the defaults."""
+    return ((con.astype(np.int32) >= min_contrast)
+            & (second.astype(np.int32) - best >= min_gap)
+            & (best.astype(np.int32) <= max_sad))
 
 
 def flow_hls(prev_small, cur_small):
     """HLS rules on 320x180 frames already made with subsample(to_gray(...))."""
     u, v, best, second = block_flow(prev_small, cur_small, order=hls_candidates())
     return u, v, confident_hls(best, second, contrast(prev_small)), best, second
+
+
+# Common entry point for the test scripts: one rule set, three threshold names.
+#   rules="ref": t1 = texture sum, t2 = gap, t3 = max SAD; (0,0) is never shown
+#   rules="hls": t1 = max-min contrast, t2 = gap, t3 = max SAD; (0,0) can be confident
+RULE_DEFAULTS = {"ref": (128, 32, 2000), "hls": (HLS_MIN_CONTRAST, HLS_MIN_SAD_GAP, HLS_MAX_SAD)}
+
+
+def prepare(rgb, rules="ref"):
+    """Full-resolution RGB -> 320x180 working image under the chosen rules."""
+    g = to_gray(rgb)
+    return subsample(g) if rules == "hls" else box_down(g)
+
+
+def analyse(prev_small, cur_small, rules="ref", t1=None, t2=None, t3=None):
+    """Returns u, v, trusted. trusted = vectors the rule set marks as reliable
+    (for "hls" this includes reliable (0,0); use moving() to drop those)."""
+    d1, d2, d3 = RULE_DEFAULTS[rules]
+    t1, t2, t3 = (d1 if t1 is None else t1), (d2 if t2 is None else t2), (d3 if t3 is None else t3)
+    if rules == "hls":
+        u, v, best, second = block_flow(prev_small, cur_small, order=hls_candidates())
+        return u, v, confident_hls(best, second, contrast(prev_small), t1, t2, t3)
+    u, v, best, second = block_flow(prev_small, cur_small)
+    return u, v, confident(u, v, best, second, texture(prev_small), t1, t2, t3)
+
+
+def moving(u, v, trusted):
+    """Trusted vectors that are not (0,0): the ones drawn as colour or arrows."""
+    return trusted & ((u != 0) | (v != 0))
 
 
 def encode_snapshot(u, v, conf, older_id=0, newer_id=1):

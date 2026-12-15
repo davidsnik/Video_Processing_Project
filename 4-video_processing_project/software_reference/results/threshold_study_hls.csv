@@ -1,0 +1,17 @@
+down,knob,value,shift_basic_good,shift_basic_wrong,brightness_good,brightness_wrong,too_fast_good,too_fast_wrong,middlebury_good,middlebury_wrong
+subsample,contrast,0,79.63,0.0,8.68,11.97,0.0,19.39,39.91,4.84
+subsample,contrast,8,78.49,0.0,8.68,11.91,0.0,19.39,39.89,4.84
+subsample,contrast,16,69.91,0.0,8.62,10.66,0.0,19.36,37.97,4.8
+subsample,contrast,32,46.34,0.0,8.22,6.91,0.0,18.49,30.45,4.67
+subsample,contrast,48,33.62,0.0,7.63,5.07,0.0,17.0,26.7,4.43
+subsample,gap,16,74.5,0.0,9.74,37.57,0.0,50.88,53.96,12.22
+subsample,gap,32,74.5,0.0,9.47,24.01,0.0,35.18,47.24,8.59
+subsample,gap,64,69.91,0.0,8.62,10.66,0.0,19.36,37.97,4.8
+subsample,gap,128,45.94,0.0,7.24,2.7,0.0,10.13,24.83,2.0
+subsample,gap,256,26.36,0.0,4.8,0.07,0.0,4.82,11.59,0.78
+subsample,max_sad,768,69.91,0.0,4.54,5.99,0.0,12.87,34.76,3.33
+subsample,max_sad,1024,69.91,0.0,5.99,7.96,0.0,15.92,37.14,3.9
+subsample,max_sad,1536,69.91,0.0,8.62,10.66,0.0,19.36,37.97,4.8
+subsample,max_sad,2048,69.91,0.0,9.67,11.64,0.0,20.48,38.08,5.02
+subsample,max_sad,4096,69.91,0.0,9.93,11.64,0.0,20.64,38.09,5.14
+mean4x4,contrast,16,59.87,0.0,6.12,12.3,0.0,21.23,34.03,4.04

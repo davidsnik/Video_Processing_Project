@@ -1,0 +1,4 @@
+street_cars_50fps.mp4    trusted  41.7%  agree  99.1%  arrows   0.4% of blocks, arrows agree  87.4%
+intersection_60fps.mp4   trusted  62.7%  agree  88.5%  arrows  14.1% of blocks, arrows agree  49.0%
+crosswalk_60fps.mp4      trusted  77.2%  agree  97.8%  arrows  48.7% of blocks, arrows agree  97.7%
+walking_60fps.mp4        trusted  30.4%  agree  84.9%  arrows  25.0% of blocks, arrows agree  83.8%

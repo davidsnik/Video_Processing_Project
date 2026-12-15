@@ -29,7 +29,7 @@ import cv2
 import numpy as np
 
 from gen_test import imread_rgb
-from of_ref import B, DS, R, box_down, block_flow, confident, texture, to_gray
+from of_ref import B, DS, R, analyse, prepare
 
 K = DS * B
 UNKNOWN = 1e9
@@ -74,12 +74,10 @@ def mean(x):
     return float(x.mean()) if x.size else float("nan")
 
 
-def eval_sequence(img_dir, flo_path, th):
+def eval_sequence(img_dir, flo_path, th, rules):
     a, _ = to_720p(imread_rgb(os.path.join(img_dir, "frame10.png")), cv2.INTER_LINEAR)
     c, _ = to_720p(imread_rgb(os.path.join(img_dir, "frame11.png")), cv2.INTER_LINEAR)
-    prev, cur = box_down(to_gray(a)), box_down(to_gray(c))
-    u, v, best, second = block_flow(prev, cur)
-    shown = confident(u, v, best, second, texture(prev), **th)
+    u, v, shown = analyse(prepare(a, rules), prepare(c, rules), rules, **th)
     gu, gv, ok, s = block_truth(*read_flo(flo_path))
     ok[0, :] = ok[-1, :] = False
     ok[:, 0] = ok[:, -1] = False
@@ -88,7 +86,8 @@ def eval_sequence(img_dir, flo_path, th):
     return {"scale": s, "blocks": int(ok.sum()),
             "gt_mean": mean(np.hypot(gu, gv)[ok]), "in_range": mean(in_range[ok].astype(float)),
             "epe_all": mean(err[ok]), "epe_in": mean(err[ok & in_range]),
-            "epe_shown": mean(err[ok & shown]), "shown": mean(shown[ok].astype(float))}
+            "epe_shown": mean(err[ok & shown]), "shown": mean(shown[ok].astype(float)),
+            "wrong_shown": mean((shown & (err > 1.0))[ok].astype(float))}
 
 
 def main():
@@ -96,33 +95,35 @@ def main():
     ap.add_argument("images_dir")
     ap.add_argument("gt_dir")
     ap.add_argument("--csv")
-    ap.add_argument("--t-tex", type=int, default=128)
-    ap.add_argument("--t-amb", type=int, default=32)
-    ap.add_argument("--t-max", type=int, default=2000)
+    ap.add_argument("--rules", choices=["ref", "hls"], default="ref")
+    ap.add_argument("--t1", type=int, help="texture threshold (ref: sum, hls: max-min)")
+    ap.add_argument("--t2", type=int, help="gap threshold")
+    ap.add_argument("--t3", type=int, help="max SAD")
     a = ap.parse_args()
-    th = {"t_tex": a.t_tex, "t_amb": a.t_amb, "t_max": a.t_max}
-    cols = ["blocks", "gt_mean", "in_range", "epe_all", "epe_in", "epe_shown", "shown"]
+    th = {"t1": a.t1, "t2": a.t2, "t3": a.t3}
+    cols = ["blocks", "gt_mean", "in_range", "epe_all", "epe_in", "epe_shown", "shown", "wrong_shown"]
     rows = []
     for flo in sorted(glob.glob(os.path.join(a.gt_dir, "*", "flow10.flo"))):
         name = os.path.basename(os.path.dirname(flo))
         img_dir = os.path.join(a.images_dir, name)
         if os.path.exists(os.path.join(img_dir, "frame11.png")):
-            rows.append((name, eval_sequence(img_dir, flo, th)))
+            rows.append((name, eval_sequence(img_dir, flo, th, a.rules)))
     if not rows:
         raise SystemExit("no sequence with both images and flow10.flo found")
-    print("thresholds:", th)
-    print("%-12s %5s %6s %8s %9s %8s %7s %10s %7s"
-          % ("sequence", "scale", "blocks", "gt_mean", "in_range", "epe_all", "epe_in", "epe_shown", "shown"))
+    print("rules:", a.rules, "thresholds (None = default):", th)
+    print("%-12s %5s %6s %8s %9s %8s %7s %10s %7s %8s"
+          % ("sequence", "scale", "blocks", "gt_mean", "in_range", "epe_all", "epe_in", "epe_shown", "shown",
+             "wrong>1"))
     for name, m in rows:
-        print("%-12s %5.2f %6d %8.2f %8.1f%% %8.2f %7.2f %10.2f %6.1f%%"
+        print("%-12s %5.2f %6d %8.2f %8.1f%% %8.2f %7.2f %10.2f %6.1f%% %7.1f%%"
               % (name, m["scale"], m["blocks"], m["gt_mean"], 100 * m["in_range"], m["epe_all"],
-                 m["epe_in"], m["epe_shown"], 100 * m["shown"]))
+                 m["epe_in"], m["epe_shown"], 100 * m["shown"], 100 * m["wrong_shown"]))
     if a.csv:
         with open(a.csv, "w") as f:
-            f.write("sequence,scale," + ",".join(cols) + ",t_tex,t_amb,t_max\n")
+            f.write("sequence,scale," + ",".join(cols) + ",rules,t1,t2,t3\n")
             for name, m in rows:
-                f.write("%s,%.3f,%s,%d,%d,%d\n" % (name, m["scale"], ",".join("%.4f" % m[c] for c in cols),
-                                                   a.t_tex, a.t_amb, a.t_max))
+                f.write("%s,%.3f,%s,%s,%s,%s,%s\n" % (name, m["scale"], ",".join("%.4f" % m[c] for c in cols),
+                                                      a.rules, a.t1, a.t2, a.t3))
         print("saved:", a.csv)
 
 

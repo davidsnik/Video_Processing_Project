@@ -67,7 +67,7 @@ Measured with the software model; details and data in `change_proposal.md`.
 | O3 | Temporal check: show only if the vector changed by ≤ 1 since the previous frame | Small gain on top of O1+O2; hides vectors whose direction flips every frame | Store 880 previous vectors |
 | O4 | Neighbour check: show only if ≥ 3 of 8 neighbours agree within 1 | Small gain on top of O1+O2 | Buffer a few rows of vectors |
 
-Numbers above use the software rules (Part 2, left column). They have not been re-measured with the hardware rules yet.
+Numbers above use the original software rules. The hardware thresholds alone already halve the false vectors in the brightness and too-fast tests (README, "Results with the hardware rules"); O1 and O2 have not been re-measured on top of them.
 
 ---
 
@@ -79,6 +79,14 @@ Numbers above use the software rules (Part 2, left column). They have not been r
 - Software side: `flow_between(..., rules="hls")`, or `flow_hls()` on 320 × 180 frames.
 - Target: 0 differing blocks.
 - Done once on 15 Dec with commit `84c863f`: 0 of 31,680 blocks differ (36 frame pairs). See README.
+
+## Data for Part 2 (measured with the hardware rules)
+
+`threshold_study.py` (README, "Are the hardware thresholds reasonable?"):
+- D4, gap: the main trade-off. 32 / 64 / 128 gives right 47 / 38 / 25% and wrong 8.6 / 4.8 / 2.0% of Middlebury blocks. 64 is a middle choice.
+- D3, contrast 16: small effect on these noise-free tests; probably protects against camera noise on flat areas.
+- D5, max SAD: little effect between 1024 and 2048.
+- D1, 4×4 mean with the same thresholds: slightly fewer right vectors, similar wrong ones. No reason to change unless camera noise turns out to be a problem on the board.
 
 ## Proposal
 

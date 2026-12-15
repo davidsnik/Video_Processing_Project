@@ -10,8 +10,9 @@ Columns (all in ANALYSIS pixels; multiply by 4 for original pixels):
   epe_all     mean endpoint error over all compared blocks
   epe_shown   mean endpoint error over blocks that pass the thresholds
   correct     share of blocks whose vector is the nearest integer to the truth
-  shown       share of blocks that pass the thresholds
-For tests whose true motion is (0,0), "shown" is the false-alarm rate.
+  shown       share of blocks that pass the thresholds (rules="hls": includes trusted (0,0))
+  wrong_shown share of blocks that pass the thresholds but are wrong (error > 0.5):
+              the false vectors a viewer would see. Comparable between rule sets.
 """
 import argparse
 import csv
@@ -23,7 +24,7 @@ import sys
 import numpy as np
 
 from gen_test import imread_rgb
-from of_ref import B, DS, box_down, block_flow, confident, texture, to_gray
+from of_ref import B, DS, analyse, prepare
 
 K = DS * B        # one block covers K x K original pixels
 
@@ -39,7 +40,8 @@ def metrics(u, v, valid, gt_u, gt_v, use):
             "epe_all": float(err[use].mean()) if use.any() else float("nan"),
             "epe_shown": float(err[shown].mean()) if shown.any() else float("nan"),
             "correct": float(correct[use].mean()) if use.any() else float("nan"),
-            "shown": float(valid[use].mean()) if use.any() else float("nan")}
+            "shown": float(valid[use].mean()) if use.any() else float("nan"),
+            "wrong_shown": float((valid & ~correct)[use].mean()) if use.any() else float("nan")}
 
 
 def average(rows):
@@ -70,16 +72,15 @@ def box_masks(gt, i, shape):
     return inside(*p), outside(*p) & outside(*c)
 
 
-def eval_folder(folder, th):
+def eval_folder(folder, th, rules):
     """Returns a list of (row_name, metrics) for one test folder."""
     gt = json.load(open(os.path.join(folder, "gt.json")))
     paths = sorted(glob.glob(os.path.join(folder, "*.png")))
-    small = [box_down(to_gray(imread_rgb(p))) for p in paths]
+    small = [prepare(imread_rgb(p), rules) for p in paths]
     name = os.path.basename(os.path.normpath(folder))
     per = {}
     for i in range(1, len(small)):
-        u, v, best, second = block_flow(small[i - 1], small[i])
-        valid = confident(u, v, best, second, texture(small[i - 1]), **th)
+        u, v, valid = analyse(small[i - 1], small[i], rules, **th)
         inner = np.zeros(u.shape, bool)
         inner[1:-1, 1:-1] = True
         if gt["type"] == "global":
@@ -118,9 +119,10 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("synth_root", nargs="?")
     ap.add_argument("--csv")
-    ap.add_argument("--t-tex", type=int, default=128)
-    ap.add_argument("--t-amb", type=int, default=32)
-    ap.add_argument("--t-max", type=int, default=2000)
+    ap.add_argument("--rules", choices=["ref", "hls"], default="ref")
+    ap.add_argument("--t1", type=int, help="texture threshold (ref: sum, hls: max-min)")
+    ap.add_argument("--t2", type=int, help="gap threshold")
+    ap.add_argument("--t3", type=int, help="max SAD")
     ap.add_argument("--selftest", action="store_true")
     a = ap.parse_args()
     if a.selftest:
@@ -128,25 +130,27 @@ def main():
         return
     if not a.synth_root:
         ap.error("give SYNTH_ROOT or --selftest")
-    th = {"t_tex": a.t_tex, "t_amb": a.t_amb, "t_max": a.t_max}
+    th = {"t1": a.t1, "t2": a.t2, "t3": a.t3}
     rows = []
     for folder in sorted(glob.glob(os.path.join(a.synth_root, "*", ""))):
         if os.path.exists(os.path.join(folder, "gt.json")):
-            rows += eval_folder(folder, th)
+            rows += eval_folder(folder, th, a.rules)
     if not rows:
         sys.exit("no test folders with gt.json under %s" % a.synth_root)
-    print("thresholds:", th)
-    print("%-16s %7s %9s %10s %9s %8s" % ("test", "blocks", "epe_all", "epe_shown", "correct", "shown"))
+    print("rules:", a.rules, "thresholds (None = default):", th)
+    print("%-16s %7s %9s %10s %9s %8s %12s" % ("test", "blocks", "epe_all", "epe_shown", "correct", "shown",
+                                                "wrong_shown"))
     for name, m in rows:
-        print("%-16s %7d %9s %10s %9s %8s" % (name, m["blocks"], fmt(m["epe_all"]), fmt(m["epe_shown"]),
-                                              fmt(m["correct"], True), fmt(m["shown"], True)))
+        print("%-16s %7d %9s %10s %9s %8s %12s" % (name, m["blocks"], fmt(m["epe_all"]), fmt(m["epe_shown"]),
+                                                   fmt(m["correct"], True), fmt(m["shown"], True),
+                                                   fmt(m["wrong_shown"], True)))
     if a.csv:
         with open(a.csv, "w", newline="") as f:
             w = csv.writer(f)
-            w.writerow(["test", "blocks", "epe_all", "epe_shown", "correct", "shown", "t_tex", "t_amb", "t_max"])
+            w.writerow(["test", "blocks", "epe_all", "epe_shown", "correct", "shown", "wrong_shown", "rules", "t1", "t2", "t3"])
             for name, m in rows:
-                w.writerow([name, m["blocks"], m["epe_all"], m["epe_shown"], m["correct"], m["shown"],
-                            a.t_tex, a.t_amb, a.t_max])
+                w.writerow([name, m["blocks"], m["epe_all"], m["epe_shown"], m["correct"], m["shown"], m["wrong_shown"],
+                            a.rules, a.t1, a.t2, a.t3])
         print("saved:", a.csv)
 
 

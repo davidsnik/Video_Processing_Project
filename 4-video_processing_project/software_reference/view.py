@@ -16,7 +16,8 @@ import cv2
 import numpy as np
 
 from gen_test import imread_rgb, imwrite_rgb
-from of_ref import (box_down, block_flow, confident, make_lut, render, texture, to_gray)
+from of_ref import (analyse, block_flow, box_down, confident, make_lut, moving, prepare, render, texture,
+                    to_gray)
 
 DEFAULTS = {"t_tex": 128, "t_amb": 32, "t_max": 2000}
 SWEEP = {"t_tex": [32, 64, 128, 256, 512],
@@ -89,8 +90,12 @@ def main():
     ap.add_argument("--limit", type=int, help="use only the first N frames")
     ap.add_argument("--fps", type=float, default=30, help="frame rate of overlay.mp4")
     ap.add_argument("--hist", help="save histograms to this PNG")
-    ap.add_argument("--sweep", action="store_true")
+    ap.add_argument("--sweep", action="store_true", help="threshold sweep (rules=ref only)")
+    ap.add_argument("--rules", choices=["ref", "hls"], default="ref",
+                    help="hls = block_matching.cpp rules; --t-* options are then ignored")
     a = ap.parse_args()
+    if a.rules == "hls":
+        return run_hls(a)
     th = {"t_tex": a.t_tex, "t_amb": a.t_amb, "t_max": a.t_max}
 
     raw = list(raw_flow(a.frames_dir, a.limit))
@@ -123,6 +128,36 @@ def main():
         save_hist(raw, a.hist)
     if a.sweep:
         print_sweep(raw, th)
+
+
+def run_hls(a):
+    """Overlay with the hardware rules: colour = trusted moving vectors."""
+    paths = sorted(glob.glob(os.path.join(a.frames_dir, "*.png")))[:a.limit]
+    lut = make_lut()
+    writer = None
+    if a.out:
+        os.makedirs(a.out, exist_ok=True)
+        writer = cv2.VideoWriter(os.path.join(a.out, "overlay.mp4"),
+                                 cv2.VideoWriter_fourcc(*"mp4v"), a.fps, (1280, 720))
+    prev, counts = None, []
+    for i, p in enumerate(paths):
+        rgb = imread_rgb(p)
+        small = prepare(rgb, "hls")
+        if prev is not None:
+            u, v, trusted = analyse(prev, small, "hls")
+            mv = moving(u, v, trusted)
+            counts.append((int(trusted.sum()), int(mv.sum())))
+            print("frame %3d: trusted %4d, moving %4d / %d" % (i, counts[-1][0], counts[-1][1], u.size))
+            if a.out:
+                out = render(rgb, u, v, mv, lut)
+                imwrite_rgb(os.path.join(a.out, "o%03d.png" % i), out)
+                writer.write(cv2.cvtColor(out, cv2.COLOR_RGB2BGR))
+        prev = small
+    if writer is not None:
+        writer.release()
+        print("overlay saved in:", a.out)
+    t, m = np.mean(counts, axis=0)
+    print("rules hls -> average trusted %.1f%%, moving shown %.1f%%" % (100 * t / 880, 100 * m / 880))
 
 
 if __name__ == "__main__":
