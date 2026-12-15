@@ -1,0 +1,187 @@
+"""Optical-flow software reference (golden model) for the CESE4090 project.
+
+Full-search block matching with SAD, integer arithmetic only, so the HLS
+version can be checked bit-exactly against it. Needs only NumPy; runs on
+the PC and on the PYNQ (Python 3.6).
+"""
+import colorsys
+import numpy as np
+
+DS = 4        # downsample factor: 1280x720 -> 320x180
+B = 8         # block size in analysis pixels
+R = 3         # search radius in analysis pixels
+INVALID = 0xFFFF
+
+
+def to_gray(rgb):
+    """rgb: (H, W, 3) uint8, channel order R, G, B. Same weights as the HLS code."""
+    r = rgb[..., 0].astype(np.uint32)
+    g = rgb[..., 1].astype(np.uint32)
+    b = rgb[..., 2].astype(np.uint32)
+    return ((77 * r + 150 * g + 29 * b) >> 8).astype(np.uint8)
+
+
+def box_down(gray, ds=DS):
+    """Mean of each ds x ds tile, truncating (sum >> log2(ds*ds))."""
+    h, w = gray.shape
+    t = gray.reshape(h // ds, ds, w // ds, ds).astype(np.uint32).sum(axis=(1, 3))
+    return (t >> int(np.log2(ds * ds))).astype(np.uint8)
+
+
+def candidates(r=R):
+    """Candidate order = tie-break order: (0,0) first, then raster over v, u."""
+    c = [(0, 0)]
+    for v in range(-r, r + 1):
+        for u in range(-r, r + 1):
+            if (u, v) != (0, 0):
+                c.append((u, v))
+    return c
+
+
+def _minus_block_mean(a, nby, nbx, b):
+    """Subtract from every b x b block its own mean (block sum >> log2(b*b))."""
+    m = a.reshape(nby, b, nbx, b).sum(axis=(1, 3), dtype=np.int32) >> int(np.log2(b * b))
+    return a - np.repeat(np.repeat(m, b, axis=0), b, axis=1).astype(np.int16)
+
+
+def block_flow(prev, cur, b=B, r=R, zero_mean=False):
+    """prev, cur: (H, W) uint8 analysis frames.
+
+    Returns u, v (int8), best, second (uint16 SAD costs), one entry per block.
+    S(u,v) = sum over block of |prev(x,y) - cur(x+u, y+v)|.
+    zero_mean=True (OPTIONAL, off in the agreed rules): each block and each candidate block
+    has its own mean removed first, which makes the match insensitive to brightness changes.
+    """
+    h, w = prev.shape
+    nby, nbx = h // b, w // b
+    p = prev[:nby * b, :nbx * b].astype(np.int16)
+    if zero_mean:
+        p = _minus_block_mean(p, nby, nbx, b)
+    pad = np.zeros((h + 2 * r, w + 2 * r), np.int16)
+    pad[r:r + h, r:r + w] = cur
+    y0 = np.arange(nby)[:, None] * b
+    x0 = np.arange(nbx)[None, :] * b
+    cand = candidates(r)
+    costs = np.empty((len(cand), nby, nbx), np.uint16)
+    for i, (u, v) in enumerate(cand):
+        c = pad[r + v:r + v + nby * b, r + u:r + u + nbx * b]
+        if zero_mean:
+            c = _minus_block_mean(c, nby, nbx, b)
+        sad = np.abs(p - c).reshape(nby, b, nbx, b).sum(axis=(1, 3))
+        ok = (x0 + u >= 0) & (x0 + b - 1 + u < w) & (y0 + v >= 0) & (y0 + b - 1 + v < h)
+        costs[i] = np.where(ok, sad, INVALID)
+    idx = costs.argmin(axis=0)                 # first minimum wins
+    best = costs.min(axis=0)
+    second = np.partition(costs, 1, axis=0)[1]
+    cu = np.array([c[0] for c in cand], np.int8)
+    cv = np.array([c[1] for c in cand], np.int8)
+    return cu[idx], cv[idx], best, second
+
+
+def texture(prev, b=B):
+    """Sum of |pixel - block mean| per block: low value = flat block."""
+    h, w = prev.shape
+    nby, nbx = h // b, w // b
+    blk = prev[:nby * b, :nbx * b].reshape(nby, b, nbx, b).astype(np.int32)
+    mean = blk.sum(axis=(1, 3), keepdims=True) >> int(np.log2(b * b))
+    return np.abs(blk - mean).sum(axis=(1, 3)).astype(np.uint16)
+
+
+def confident(u, v, best, second, tex, t_tex=128, t_amb=32, t_max=2000, edge_reject=False, r=R):
+    """True where the vector is shown: textured, unambiguous, good match, moving.
+
+    edge_reject=True (OPTIONAL, off in the agreed rules): a vector on the rim of the search
+    window (|u| = r or |v| = r) is not shown; it usually means the true motion is out of range.
+    """
+    ok = ((tex >= t_tex) & (second.astype(np.int32) - best >= t_amb)
+          & (best <= t_max) & ((u != 0) | (v != 0)))
+    if edge_reject:
+        ok &= (np.abs(u.astype(np.int32)) < r) & (np.abs(v.astype(np.int32)) < r)
+    return ok
+
+
+def make_lut(r=R):
+    """Colour per (u, v): hue = direction, brightness = speed. Index [v+r][u+r]."""
+    lut = np.zeros((2 * r + 1, 2 * r + 1, 3), np.uint8)
+    for v in range(-r, r + 1):
+        for u in range(-r, r + 1):
+            hue = (np.arctan2(v, u) / (2 * np.pi)) % 1.0
+            val = min(1.0, 0.4 + 0.6 * np.hypot(u, v) / r)
+            lut[v + r, u + r] = [int(255 * x) for x in colorsys.hsv_to_rgb(hue, 1.0, val)]
+    return lut
+
+
+def write_lut_header(path, r=R):
+    """C header for the HLS side, so both sides use the same colours (0x00BBGGRR)."""
+    lut = make_lut(r)
+    n = 2 * r + 1
+    rows = []
+    for v in range(n):
+        rows.append("    " + ", ".join(
+            "0x%06X" % ((int(lut[v, u, 2]) << 16) | (int(lut[v, u, 1]) << 8) | int(lut[v, u, 0]))
+            for u in range(n)))
+    with open(path, "w") as f:
+        f.write("// FLOW_LUT[(v+R)*%d + (u+R)], generated by of_ref.py\n" % n)
+        f.write("static const unsigned int FLOW_LUT[%d] = {\n%s\n};\n" % (n * n, ",\n".join(rows)))
+
+
+def render(rgb, u, v, valid, lut, ds=DS, b=B, r=R):
+    """Blend the block colour 50/50 onto the full-resolution frame."""
+    k = ds * b
+    nby, nbx = valid.shape
+    out = np.ascontiguousarray(rgb).copy()
+    if not valid.any():
+        return out
+    col = lut[v[valid].astype(np.int32) + r, u[valid].astype(np.int32) + r]   # (n, 3), shown blocks only
+    if nbx * k == out.shape[1]:
+        # View the frame as blocks and touch only the shown ones (work ~ number of shown blocks).
+        blk = out[:nby * k].reshape(nby, k, nbx, k, 3).transpose(0, 2, 1, 3, 4)
+        sel = blk[valid].astype(np.uint16)                                   # (n, k, k, 3)
+        blk[valid] = ((sel + col[:, None, None, :]) >> 1).astype(np.uint8)
+    else:
+        for (by, bx), c in zip(np.argwhere(valid), col):
+            reg = out[by * k:(by + 1) * k, bx * k:(bx + 1) * k]
+            reg[:] = ((reg.astype(np.uint16) + c) >> 1).astype(np.uint8)
+    return out
+
+
+def flow_between(rgb_prev, rgb_cur, ds=DS, b=B, r=R, zero_mean=False, edge_reject=False, **thresholds):
+    """Convenience: full-resolution RGB frames in, block vectors and mask out.
+
+    ds, b, r default to the project settings; thresholds are t_tex, t_amb, t_max.
+    zero_mean and edge_reject are the two optional improvements (both off by default).
+    """
+    a = box_down(to_gray(rgb_prev), ds)
+    c = box_down(to_gray(rgb_cur), ds)
+    u, v, best, second = block_flow(a, c, b, r, zero_mean)
+    return u, v, confident(u, v, best, second, texture(a, b), edge_reject=edge_reject, r=r, **thresholds)
+
+
+def _selftest():
+    rng = np.random.RandomState(0)
+    big = rng.randint(0, 256, (720 // 16 + 4, 1280 // 16 + 4, 3)).astype(np.uint8)
+    big = np.repeat(np.repeat(big, 16, axis=0), 16, axis=1)       # 16-px texture
+    f0 = big[32:32 + 720, 32:32 + 1280]
+    results = []
+    for du, dv in [(2, -1), (-3, 0), (0, 3), (1, 1)]:
+        # content moves by (du, dv) analysis pixels = (4*du, 4*dv) original pixels
+        f1 = big[32 - DS * dv:32 - DS * dv + 720, 32 - DS * du:32 - DS * du + 1280]
+        u, v, valid = flow_between(f0, f1)
+        inner = (slice(1, -1), slice(1, -1))
+        ok = (u[inner] == du) & (v[inner] == dv)
+        results.append((du, dv, float(ok.mean()), float(valid[inner].mean())))
+        print("shift (%2d,%2d): correct %.1f%%, shown %.1f%% of inner blocks"
+              % (du, dv, 100 * ok.mean(), 100 * valid[inner].mean()))
+    u, v, valid = flow_between(f0, f0)
+    print("no motion: non-zero vectors %d, shown %d" % (int(((u != 0) | (v != 0)).sum()), int(valid.sum())))
+    out = render(f0, u, v, valid, make_lut())
+    print("render output", out.shape, out.dtype, "blocks", u.shape)
+    import time
+    t0 = time.perf_counter()
+    for _ in range(10):
+        flow_between(f0, f1)
+    print("PC speed: %.1f flow updates/s" % (10 / (time.perf_counter() - t0)))
+
+
+if __name__ == "__main__":
+    _selftest()

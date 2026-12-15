@@ -1,0 +1,21 @@
+measurement,unit,base,zsad,edge,zsad+edge,want
+synthetic: whole-picture shift; vectors correct,%,1.0000,1.0000,1.0000,1.0000,high
+synthetic: shift up to 2; blocks shown,%,0.8472,0.8415,0.8472,0.8415,high
+synthetic: shift of exactly 3; blocks shown,%,0.8441,0.8398,0.0000,0.0000,high
+synthetic: nothing moves; blocks shown,%,0.0000,0.0000,0.0000,0.0000,0
+synthetic: brightness x1.05; blocks shown,%,0.0921,0.0000,0.0697,0.0000,0
+synthetic: brightness x1.2; blocks shown,%,0.3171,0.0197,0.0579,0.0171,0
+synthetic: brightness +20; blocks shown,%,0.3355,0.0000,0.0789,0.0000,0
+synthetic: too fast (4); blocks shown (all wrong),%,0.4055,0.3179,0.0094,0.0073,0
+Middlebury; motion in range (6 pairs): error of shown blocks,px,0.4590,0.4683,0.3909,0.3960,low
+Middlebury; motion in range (6 pairs): shown blocks off by more than 1.5,%,0.0346,0.0360,0.0113,0.0132,low
+Middlebury; motion in range (6 pairs): blocks shown,%,0.5897,0.5837,0.5137,0.5110,-
+Middlebury; Urban; motion partly too fast (2 pairs): error of shown blocks,px,2.7852,2.9470,1.1583,1.3322,low
+Middlebury; Urban; motion partly too fast (2 pairs): shown blocks off by more than 1.5,%,0.4889,0.4632,0.1681,0.2073,low
+Middlebury; Urban; motion partly too fast (2 pairs): blocks shown,%,0.3000,0.2770,0.1434,0.1428,-
+real 720p video FourPeople: blocks shown,%,0.0131,0.0146,0.0129,0.0142,-
+real 720p video Johnny: blocks shown,%,0.0024,0.0043,0.0021,0.0040,-
+real 720p video parkrun: blocks shown,%,0.6301,0.6298,0.6291,0.6284,-
+real 720p video parkrun: shown vectors far from the main one,%,0.0049,0.0058,0.0032,0.0035,see text
+real 720p video stockholm: blocks shown,%,0.5118,0.5083,0.4995,0.4953,-
+real 720p video stockholm: shown vectors far from the main one,%,0.0266,0.0291,0.0034,0.0042,see text
