@@ -1,5 +1,11 @@
 """Optical-flow software reference (golden model) for the CESE4090 project.
 
+Two rule sets:
+  rules="ref"  the original software rules (default, unchanged)
+  rules="hls"  the rules of block_matching/block_matching.cpp (13 Dec): every 4th pixel,
+               raster candidate order from (-3,-3), max-min contrast >= 16,
+               gap >= 64, best SAD <= 1536, (0,0) may be confident
+
 Full-search block matching with SAD, integer arithmetic only, so the HLS
 version can be checked bit-exactly against it. Needs only NumPy; runs on
 the PC and on the PYNQ (Python 3.6).
@@ -28,6 +34,24 @@ def box_down(gray, ds=DS):
     return (t >> int(np.log2(ds * ds))).astype(np.uint8)
 
 
+# Rules of block_matching.cpp (see block_matching.h)
+HLS_MIN_CONTRAST = 16
+HLS_MIN_SAD_GAP = 64
+HLS_MAX_MEAN_SAD = 24
+HLS_MAX_SAD = B * B * HLS_MAX_MEAN_SAD          # 1536
+HLS_CONFIDENT_BIT = 16
+
+
+def subsample(gray, ds=DS):
+    """HLS downsampling: keep the pixel at every ds-th column of every ds-th row."""
+    return np.ascontiguousarray(gray[::ds, ::ds])
+
+
+def hls_candidates(r=R):
+    """HLS candidate order: dy from -r to r (outer), dx from -r to r (inner)."""
+    return [(u, v) for v in range(-r, r + 1) for u in range(-r, r + 1)]
+
+
 def candidates(r=R):
     """Candidate order = tie-break order: (0,0) first, then raster over v, u."""
     c = [(0, 0)]
@@ -44,13 +68,15 @@ def _minus_block_mean(a, nby, nbx, b):
     return a - np.repeat(np.repeat(m, b, axis=0), b, axis=1).astype(np.int16)
 
 
-def block_flow(prev, cur, b=B, r=R, zero_mean=False):
+def block_flow(prev, cur, b=B, r=R, zero_mean=False, order=None):
     """prev, cur: (H, W) uint8 analysis frames.
 
     Returns u, v (int8), best, second (uint16 SAD costs), one entry per block.
     S(u,v) = sum over block of |prev(x,y) - cur(x+u, y+v)|.
     zero_mean=True (OPTIONAL, off in the agreed rules): each block and each candidate block
     has its own mean removed first, which makes the match insensitive to brightness changes.
+    order: list of (u, v) candidates; the first minimum in this order wins (default candidates(r)).
+    second is the second-smallest cost including ties, as in the HLS code.
     """
     h, w = prev.shape
     nby, nbx = h // b, w // b
@@ -61,7 +87,7 @@ def block_flow(prev, cur, b=B, r=R, zero_mean=False):
     pad[r:r + h, r:r + w] = cur
     y0 = np.arange(nby)[:, None] * b
     x0 = np.arange(nbx)[None, :] * b
-    cand = candidates(r)
+    cand = candidates(r) if order is None else order
     costs = np.empty((len(cand), nby, nbx), np.uint16)
     for i, (u, v) in enumerate(cand):
         c = pad[r + v:r + v + nby * b, r + u:r + u + nbx * b]
@@ -76,6 +102,45 @@ def block_flow(prev, cur, b=B, r=R, zero_mean=False):
     cu = np.array([c[0] for c in cand], np.int8)
     cv = np.array([c[1] for c in cand], np.int8)
     return cu[idx], cv[idx], best, second
+
+
+def contrast(prev, b=B):
+    """HLS texture test input: brightest minus darkest pixel of each block."""
+    h, w = prev.shape
+    nby, nbx = h // b, w // b
+    blk = prev[:nby * b, :nbx * b].reshape(nby, b, nbx, b)
+    return (blk.max(axis=(1, 3)).astype(np.int16) - blk.min(axis=(1, 3))).astype(np.uint8)
+
+
+def confident_hls(best, second, con):
+    """HLS confidence: enough contrast, distinct best match, close match. (0,0) is allowed."""
+    return ((con.astype(np.int32) >= HLS_MIN_CONTRAST)
+            & (second.astype(np.int32) - best >= HLS_MIN_SAD_GAP)
+            & (best.astype(np.int32) <= HLS_MAX_SAD))
+
+
+def flow_hls(prev_small, cur_small):
+    """HLS rules on 320x180 frames already made with subsample(to_gray(...))."""
+    u, v, best, second = block_flow(prev_small, cur_small, order=hls_candidates())
+    return u, v, confident_hls(best, second, contrast(prev_small)), best, second
+
+
+def encode_snapshot(u, v, conf, older_id=0, newer_id=1):
+    """882 words as in block_matching.h: 2 frame IDs, then dx bits 0-7, dy bits 8-15, bit 16 confident."""
+    w = ((u.astype(np.int32).ravel() & 0xFF) | ((v.astype(np.int32).ravel() & 0xFF) << 8)
+         | (conf.astype(np.int32).ravel() << HLS_CONFIDENT_BIT)).astype(np.uint32)
+    return np.concatenate([np.array([older_id, newer_id], np.uint32), w])
+
+
+def decode_snapshot(words, nby=22, nbx=40):
+    """Inverse of encode_snapshot. Returns older_id, newer_id, u, v, confident (block grids)."""
+    words = np.asarray(words, np.uint32)
+    vec = words[2:2 + nby * nbx]
+    u = ((vec & 0xFF).astype(np.int32) ^ 0x80) - 0x80
+    v = (((vec >> 8) & 0xFF).astype(np.int32) ^ 0x80) - 0x80
+    conf = ((vec >> HLS_CONFIDENT_BIT) & 1).astype(bool)
+    return (int(words[0]), int(words[1]), u.reshape(nby, nbx).astype(np.int8),
+            v.reshape(nby, nbx).astype(np.int8), conf.reshape(nby, nbx))
 
 
 def texture(prev, b=B):
@@ -145,12 +210,20 @@ def render(rgb, u, v, valid, lut, ds=DS, b=B, r=R):
     return out
 
 
-def flow_between(rgb_prev, rgb_cur, ds=DS, b=B, r=R, zero_mean=False, edge_reject=False, **thresholds):
+def flow_between(rgb_prev, rgb_cur, ds=DS, b=B, r=R, zero_mean=False, edge_reject=False,
+                 rules="ref", **thresholds):
     """Convenience: full-resolution RGB frames in, block vectors and mask out.
 
     ds, b, r default to the project settings; thresholds are t_tex, t_amb, t_max.
     zero_mean and edge_reject are the two optional improvements (both off by default).
+    rules="hls" follows block_matching.cpp instead (fixed sizes and thresholds; the
+    other options are ignored).
     """
+    if rules == "hls":
+        u, v, conf, _, _ = flow_hls(subsample(to_gray(rgb_prev)), subsample(to_gray(rgb_cur)))
+        return u, v, conf
+    if rules != "ref":
+        raise ValueError("rules must be 'ref' or 'hls'")
     a = box_down(to_gray(rgb_prev), ds)
     c = box_down(to_gray(rgb_cur), ds)
     u, v, best, second = block_flow(a, c, b, r, zero_mean)

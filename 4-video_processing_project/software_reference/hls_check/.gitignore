@@ -1,0 +1,7 @@
+vec_prj/
+sm/
+block_matching.cpp
+block_matching.h
+frames.lst
+hls_vectors.txt
+*.log

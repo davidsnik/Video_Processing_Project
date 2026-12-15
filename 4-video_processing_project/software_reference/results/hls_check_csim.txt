@@ -1,0 +1,42 @@
+pair  frames                        vector diff  confidence diff  confident
+   0  shift_basic/f000.png -> f001.p           0                0      66.2%
+   1  shift_basic/f001.png -> f002.p           0                0      65.5%
+   2  shift_basic/f002.png -> f003.p           0                0      66.6%
+   3  shift_basic/f003.png -> f004.p           0                0      63.7%
+   4  shift_basic/f004.png -> f005.p           0                0      65.1%
+   5  shift_basic/f005.png -> f006.p           0                0      66.0%
+   6  shift_basic/f006.png -> f007.p           0                0      67.0%
+   7  shift_basic/f007.png -> f008.p           0                0      63.7%
+   8  shift_basic/f008.png -> f009.p           0                0      66.4%
+   9  shift_basic/f009.png -> f010.p           0                0      65.3%
+  10  shift_basic/f010.png -> f011.p           0                0      64.9%
+  11  shift_basic/f011.png -> f000.p           0                0      66.2%
+  12  brightness/f000.png -> f001.pn           0                0      17.5%
+  13  brightness/f001.png -> f002.pn           0                0      18.4%
+  14  brightness/f002.png -> f003.pn           0                0      17.5%
+  15  brightness/f003.png -> f004.pn           0                0      18.4%
+  16  brightness/f004.png -> f005.pn           0                0      17.5%
+  17  brightness/f005.png -> f000.pn           0                0      18.4%
+  18  too_fast/f000.png -> f001.png            0                0      19.0%
+  19  too_fast/f001.png -> f002.png            0                0      17.7%
+  20  too_fast/f002.png -> f003.png            0                0      19.0%
+  21  too_fast/f003.png -> f004.png            0                0      18.5%
+  22  too_fast/f004.png -> f000.png            0                0       0.0%
+  23  stockholm/f000.png -> f001.png           0                0       5.1%
+  24  stockholm/f001.png -> f002.png           0                0       0.7%
+  25  stockholm/f002.png -> f003.png           0                0      52.0%
+  26  stockholm/f003.png -> f004.png           0                0      50.3%
+  27  stockholm/f004.png -> f005.png           0                0      49.2%
+  28  stockholm/f005.png -> f006.png           0                0      53.9%
+  29  stockholm/f006.png -> f007.png           0                0      53.9%
+  30  stockholm/f007.png -> f000.png           0                0       3.2%
+  31  FourPeople/f000.png -> f001.pn           0                0      81.0%
+  32  FourPeople/f001.png -> f002.pn           0                0      61.4%
+  33  FourPeople/f002.png -> f003.pn           0                0      61.5%
+  34  FourPeople/f003.png -> f004.pn           0                0      61.4%
+  35  FourPeople/f004.png -> f005.pn           0                0      60.8%
+
+36 pairs, 31680 blocks
+rules='hls' vs HLS: 0 blocks with a different vector, 0 with a different confidence bit, 0 pairs with wrong frame IDs
+rules='ref' vs HLS: 5942 blocks with a different vector (18.8%), 4784 blocks shown differently (15.1%)
+RESULT: MATCH
