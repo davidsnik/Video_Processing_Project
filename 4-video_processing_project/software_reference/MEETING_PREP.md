@@ -37,7 +37,7 @@ Memory arithmetic (one byte per gray pixel):
 |---|---|---|
 | Full frame | 1280 × 720 = 921,600 | ≈ 922 KB: does not fit in the chip's block RAM (140 × 36 Kb ≈ 600 KB) |
 | Downsampled by 4 | 320 × 180 = 57,600 | 57.6 KB |
-| Three frame banks | 172,800 | ≈ 173 KB, estimated 45 of 140 BRAM36 (about 32%); **to be confirmed by the synthesis report** |
+| Three frame banks | 172,800 | ≈ 173 KB; HLS synthesis estimates 96 BRAM_18K for them (34% of 280), see 4.3 |
 
 So downsampling by 4 is forced by memory, and ±3 with 880 blocks is close to what fits in one frame time. Both are good points for the "design" part of the report.
 
@@ -112,6 +112,24 @@ The manual says frame rate alone is not a useful metric for the hardware (fixed 
 | Software speed on the board's ARM | `python3 bench.py --synthetic` on the board |
 | Software speed on a PC | Already measured: 12–24 updates/s |
 
+#### HLS estimates already available (software side, 17 Dec)
+
+C synthesis of the unchanged `block_matching.cpp` (commit `84c863f`) in Vitis HLS **2023.1**, part xc7z020clg400-1, 7 ns clock. No errors. Full report: `results/block_matching_csynth_2023.1.rpt`.
+
+| Item | Estimate | Share of the chip |
+|---|---|---|
+| LUT | 7,361 | 13% |
+| FF | 3,888 | 3% |
+| BRAM_18K | 98 (96 for the three frame banks, 2 for the AXI-Lite snapshot) | 35% |
+| DSP | 2 | < 1% |
+| Interval | 1 (one pixel per clock) | |
+| Video latency | 5 clock cycles (35 ns) | |
+| Clock | 6.957 ns estimated for a 7 ns target (Fmax ≈ 143.7 MHz, needed 142.9 MHz) | |
+
+- Memory is the main cost; logic is small, so changes A and B have plenty of room.
+- **Timing is tight** in this estimate (0.04 ns margin). HLS timing estimates are rough: did the Vivado implementation meet timing in your build? This also makes change C (mean removal) risky.
+- These are HLS estimates from 2023.1; the report should use the Vivado post-implementation numbers, and 2026.1 may give slightly different ones.
+
 ### 4.4 Tools and deliverables
 
 - `build_overlay.sh` needs Vitis/Vivado **2026.1** (`vitis-run`, `v++`). The course and the lab machines use 2023.1 (`vitis_hls`). The C++ itself runs fine in 2023.1 C simulation. Who builds the bitstream, and with which version?
@@ -149,6 +167,6 @@ Grading: design + background research 3, software + hardware implementation 3, t
 ## 7. Assumptions on the software side that are not verified
 
 - Pixel byte order and the k−2 → k−1 timing were read from the code and checked in C simulation only, not on a board.
-- The BRAM estimate and the ±4 estimate are back-of-envelope numbers.
+- The ±4 estimate is a back-of-envelope number. Resource and timing figures are HLS estimates, not Vivado results.
 - Test images have no camera noise; behaviour with a real camera is untested.
 - Hardware cost of B and C is an estimate, not synthesized.
