@@ -132,6 +132,7 @@ Findings:
 | `hls_check/` | Runs `block_matching()` in C simulation on PNG frames, dumps every snapshot, compares the vectors with `rules="hls"` |
 | `threshold_study.py` | Hardware rules: change one threshold at a time, count right and wrong vectors |
 | `demo_arrows.py` | PC demo of what the board will show: hardware rules, arrows drawn on a 720p video |
+| `experiments_performance.py` | Hardware rules with one design change at a time (pixel bits, search range, pyramid, averaging, finer blocks): accuracy and rough hardware cost |
 | `check_real_video.py` | Real video without ground truth: compare with OpenCV Farneback flow |
 | `experiments.py`, `experiments_filters.py` | Trials of optional improvements (not agreed) |
 | `RULES_TO_AGREE.md` | Every rule shared by software and hardware, and what needs a decision |

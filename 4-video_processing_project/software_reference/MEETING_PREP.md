@@ -157,6 +157,52 @@ Collected from reading the code, the C simulation and the HLS synthesis run on t
 
 Not issues: C simulation of the unchanged code matches the Python model on all 31,680 blocks; logic use is small (13% LUT, 3% FF), so decisions A and B fit easily.
 
+### 4.6 Where a change is made in the build flow
+
+Build flow: C simulation (HLS) → C synthesis (HLS) → [co-simulation] → export IP (HLS) → insert IP in the video design (Vivado) → synthesis → implementation → bitstream (Vivado) → copy `.bit` + `.hwh` to the board → notebook.
+
+| What changes | Files | Steps that must be re-run | Rough time |
+|---|---|---|---|
+| Threshold values while they are `constexpr` | `block_matching.h` (`MIN_CONTRAST`, `MIN_SAD_GAP`, `MAX_MEAN_SAD`); software: `HLS_*` constants in `of_ref.py` | Everything from C simulation to bitstream, then copy to the board | Vivado alone ≈ 15 min or more (manual 6.2.2) |
+| Threshold values once they are registers (decision A) | Only the notebook: `matcher.write(offset, value)` | Nothing | Seconds, on the running board |
+| A new switch or register (decisions A, B) | `block_matching.h` + `.cpp` (argument, `s_axilite` pragma, logic), testbench, notebook; software: `of_ref.py`, `hls_check/dump_tb.cpp` | Full flow, once | One full build |
+| Structure: block size, search radius, downsampling | `.h` and `.cpp` (`static_assert` stops a constants-only change; pipeline, buffers and time budget must be redesigned) | Full flow + new timing/resource check | Days of work |
+| Vivado-only: wiring, address, clock | `build_overlay.tcl` | Vivado steps only (IP unchanged) | One Vivado run |
+| Drawing, how often Python reads, demo | `Block_Matching.ipynb` | Nothing in hardware | Seconds |
+
+So yes: any change to the hardware logic starts again in Vitis HLS and goes through the whole flow. That is why:
+1. try a change in Python first (`of_ref.py` with `rules="hls"`; seconds, and proven identical to the hardware),
+2. then C simulation + `hls_check/` (minutes),
+3. only then build a bitstream,
+4. and make anything we want to tune on the board a register (decision A) or a control bit (decision B).
+
+### 4.7 Options to improve performance (software study, 18 Dec)
+
+What limits us today (HLS estimate + code): **computation time** (65% of each frame used, sequential rows), then **display** (Python reads one snapshot and draws a static plot). Memory (35% BRAM) and logic (13% LUT) still have room.
+
+Each option below changes one thing from the hardware rules. Measured with `experiments_performance.py` (`results/experiments_performance.csv`). "Right / wrong" = % of blocks shown with a right / wrong vector. Synthetic = parrot shifted 0–24 px per frame (half of the pairs move faster than today's 12 px limit, so this set is chosen to show the effect of a larger range). Noisy = the same with camera-like noise (Gaussian, σ 4). Brightness = ×1.2, no motion (every shown non-zero vector is wrong). Frame time and memory are **rough estimates, not synthesized**: "seq" = today's architecture (one candidate row per step), "par" = all horizontal shifts of a row computed at once.
+
+| Option | Synthetic right / wrong | Noisy right / wrong | Brightness wrong | Middlebury right / wrong | Frame time seq / par | Frame memory (3 banks) |
+|---|---|---|---|---|---|---|
+| **Hardware today** (±3, 8 bit, every 4th pixel) | 35.2 / 9.7 | 18.9 / 8.5 | 10.8 | 38.0 / 4.8 | 65% / 33% | 173 KB |
+| 6-bit pixels | 35.3 / 10.0 | 18.7 / 8.7 | 12.0 | 38.9 / 4.9 | same | 130 KB |
+| 4-bit pixels | 35.5 / 12.4 | 17.8 / 12.4 | 17.6 | 39.7 / 6.3 | same | 86 KB |
+| Search ±5 | 61.6 / 2.9 | 33.1 / 2.5 | 5.1 | 38.3 / 4.3 | 132% / 48% | 173 KB |
+| **Search ±7** | **70.1 / 0.0** | **37.5 / 0.0** | 4.1 | 38.2 / 3.4 | 227% / 66% | 173 KB |
+| Pyramid (±3 on 1/8 image, then ±1) | 62.6 / 2.5 | 35.4 / 2.2 | 11.1 | 36.0 / 7.3 | 41% / 28% | 216 KB |
+| 4×4 mean instead of every 4th pixel | 30.2 / 10.6 | **24.2** / 10.4 | 12.0 | 34.0 / 4.0 | same | 173 KB |
+| Every 2nd pixel (16 px blocks), 4-bit | 14.3 / 10.5 | 5.9 / 11.2 | 13.6 | 26.0 / 4.0 | 264% / 133% | 346 KB |
+
+What this says:
+- **A larger search range is the biggest gain** for fast motion: ±7 shows twice as many right vectors on the synthetic set and no wrong ones, because motion up to 28 px per frame is now inside the range. It does not fit in a frame with today's sequential search (227%); computing a whole row of shifts in parallel would bring it to ≈ 66%. Cost: much more SAD logic (we use 13% LUT today) and a harder timing target (already tight). On Middlebury, where motion is mostly within range, the gain is small.
+- **6-bit pixels are free**: no measurable loss, 25% less frame memory. Only useful if we need the memory (e.g. drawing in hardware, larger windows). 4-bit is clearly worse.
+- **4×4 mean helps against camera noise** (+5 points of right vectors on the noisy set), slightly worse on clean images. Worth it if the board shows noisy, flickering vectors (H9).
+- **Pyramid** is cheap and extends the range, but on real scenes it adds wrong vectors (7.3% on Middlebury), because a wrong coarse guess cannot be fixed. Parallel ±5/±7 is the cleaner way.
+- **Finer blocks** (every 2nd pixel) are worse everywhere and do not fit in time: not worth it.
+- **Drawing in hardware on the HDMI output** cannot be measured here, but it changes what people see the most: a live 60 fps overlay instead of a static plot. The vectors for frames k−2 → k−1 are ready when frame k starts, so frame k can be coloured as it streams through. The colour table `flow_lut.h` from the software side already exists. Cost: 880 vectors stored in the block, one look-up and blend per pixel.
+
+Suggested order: (1) hardware drawing for the demo, (2) parallel search with ±5 or ±7 if time and timing allow, (3) 4×4 mean only if noise is a problem on the board, (4) 6-bit pixels only if memory runs short. Not recommended: finer blocks, 4-bit pixels, external DDR (adds VDMA synchronisation and memory latency, while computation, not memory, is the limit).
+
 ## 5. Trade-offs to explain in the report and presentation
 
 Grading: design + background research 3, software + hardware implementation 3, technical results 1, report quality 1, presentation 2, plus a vote bonus.
@@ -169,7 +215,8 @@ Grading: design + background research 3, software + hardware implementation 3, t
 | Vectors shown vs wrong vectors | contrast 16, gap 64, max SAD 1536 | `threshold_study.py` |
 | Improvement vs hardware cost | B cheap, C expensive | Section 4.2 |
 | Software vs hardware | Matching in hardware, drawing in Python | PC and ARM software speed vs 60 fps hardware; area and timing from Vivado |
-| Subsampling vs averaging | Subsampling (no adders, no line buffer) | Averaging with the same thresholds was not better on our noise-free tests; camera noise untested |
+| Subsampling vs averaging | Subsampling (no adders, no line buffer) | Averaging is slightly worse on clean images, better with camera-like noise (4.7) |
+| Range vs parallel hardware | ±3, sequential | ±7 doubles right vectors on fast motion but needs parallel SAD (4.7) |
 
 ## 6. Proposed next steps
 
@@ -189,5 +236,6 @@ Grading: design + background research 3, software + hardware implementation 3, t
 
 - Pixel byte order and the k−2 → k−1 timing were read from the code and checked in C simulation only, not on a board.
 - The ±4 estimate is a back-of-envelope number. Resource and timing figures are HLS estimates, not Vivado results.
-- Test images have no camera noise; behaviour with a real camera is untested.
+- Camera noise was only simulated (Gaussian, σ 4); a real camera may differ.
+- Frame-time and memory numbers in 4.7 are rough estimates; parallel search has not been designed or synthesized.
 - Hardware cost of B and C is an estimate, not synthesized.
