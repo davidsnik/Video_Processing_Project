@@ -136,6 +136,27 @@ C synthesis of the unchanged `block_matching.cpp` (commit `84c863f`) in Vitis HL
 - The manual (6.3) requires the submission to include **the bitstream, the `.hwh` file and a notebook**, so the staff can load it on a board directly. These must be committed.
 - Deliverables: Python code, HLS code, report (functionality, experimental results, reflection).
 
+### 4.5 Hardware questions and issues found so far (checklist)
+
+Collected from reading the code, the C simulation and the HLS synthesis run on the software side.
+
+| # | Issue or question | Why it matters | Found by |
+|---|---|---|---|
+| H1 | **Timing is tight**: HLS estimates 6.957 ns for a 7 ns clock. Did Vivado implementation meet timing (worst negative slack ≥ 0)? | If timing fails, the video can glitch on the board | HLS synthesis, 2023.1 |
+| H2 | **No project bitstream exists yet**; the repo only has the tutorial's adder overlay | Nothing can be tested on a board, and the submission needs `.bit` + `.hwh` | Repo |
+| H3 | **Tool version**: `build_overlay.sh` uses 2026.1 commands (`vitis-run`, `v++`); the course uses 2023.1 | Teaching staff and other team members may not be able to rebuild | Build script |
+| H4 | **Build reports are not in the repo** (`build/`, `*.log` are git-ignored) | The report needs utilization, timing and latency numbers; please save the Vivado reports somewhere shared | Repo |
+| H5 | **Block RAM**: 98 of 280 BRAM_18K (35%) in the HLS estimate, almost all for the three frame banks. How much does the whole design (base video pipeline + our block) use? | Limits any extra buffering, e.g. drawing in hardware | HLS synthesis |
+| H6 | **Time budget**: 595,774 of 921,599 steps per frame are used (65%) | Limits a larger search range or more work per block | Code comment, `.cpp` 472–475 |
+| H7 | **Thresholds are constants** | Every tuning step costs a full rebuild (see decision A) | `.h` |
+| H8 | If thresholds become registers, they **start at 0**, so every block is trusted until Python writes the values | Notebook must write defaults right after loading the overlay | Design note for decision A |
+| H9 | **Subsampling without filtering** keeps camera noise and can alias fine patterns | Untested: our test images have no camera noise. Watch for flickering vectors on flat areas on the board | Code + tests |
+| H10 | **Result rate**: one snapshot per request, read by Python over AXI-Lite (882 words) | How many motion fields per second can the notebook really show? Needed for the software-vs-hardware comparison | Design |
+| H11 | **Which frames a snapshot describes** (k−2 → k−1) was only checked in C simulation | On the board, check with a known moving pattern | C simulation |
+| H12 | **Co-simulation**: the config runs it with `--interfaces-only`. Did C/RTL co-simulation pass? | Confirms the generated hardware behaves like the C++ | Config file |
+
+Not issues: C simulation of the unchanged code matches the Python model on all 31,680 blocks; logic use is small (13% LUT, 3% FF), so decisions A and B fit easily.
+
 ## 5. Trade-offs to explain in the report and presentation
 
 Grading: design + background research 3, software + hardware implementation 3, technical results 1, report quality 1, presentation 2, plus a vote bonus.
