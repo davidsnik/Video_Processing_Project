@@ -4,6 +4,12 @@ export/
 output/
 logs/
 
+# Share the finished overlay, keep other build output out of Git
+!/build/
+/build/*
+!/build/block_matching.bit
+!/build/block_matching.hwh
+
 # Generated compiler files, logs, and editor caches.
 *.o
 *.d

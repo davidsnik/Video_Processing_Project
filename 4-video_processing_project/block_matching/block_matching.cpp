@@ -22,6 +22,26 @@ constexpr int SAD_BITS = 14; // 8 * 8 * 255 = 16320 is the largest possible bloc
 using sad_t = ap_uint<SAD_BITS>;
 constexpr int NO_MATCH_SAD = (1 << SAD_BITS) - 1; // 16383 is larger than any real score
 
+// Hold one set of settings for the whole map, even if Python changes the register midway
+struct MatchSettings {
+    ap_uint<8> min_contrast;
+    sad_t min_sad_gap;
+    ap_uint<8> max_mean_sad;
+    ap_uint<2> radius;
+};
+
+static MatchSettings decode_settings(uint32_t config_word)
+{
+#pragma HLS INLINE // Decode the register with wiring rather than a separate hardware block
+    ap_uint<32> word = config_word;
+    MatchSettings settings;
+    settings.min_contrast = word.range(7, 0);
+    settings.min_sad_gap = word.range(21, 8);
+    settings.max_mean_sad = word.range(29, 22);
+    settings.radius = word.range(31, 30);
+    return settings;
+}
+
 constexpr int FRAME_BANK_COUNT = 3; // One frame being captured and two being compared
 constexpr int HISTORY_FRAME_COUNT = 2; // Matching needs two complete earlier frames
 
@@ -115,7 +135,7 @@ static gray_t grayscale(ap_uint<32> rgba)
 static void update_sad_pipeline(MatcherState &state,
                                gray_t reference_block[BLOCK_SIZE][BLOCK_SIZE],
                                gray_t search_window[SEARCH_SIZE][SEARCH_SIZE],
-                               bool restart, bool enable)
+                               const MatchSettings &settings, bool restart, bool enable)
 {
 #pragma HLS INLINE // Put this helper inside the calling hardware block
     static gray_t reference_row[BLOCK_SIZE], search_row[SEARCH_SIZE];
@@ -152,7 +172,7 @@ static void update_sad_pipeline(MatcherState &state,
         state.best_sad = state.second_sad = NO_MATCH_SAD;
         state.best_dx = state.best_dy = 0;
     } else if (tags[WINNER_TAG].valid && tags[WINNER_TAG].last_row) {
-        // If two shifts have the same best score, keep the first shift but mark the result unreliable later
+        // Keep the first winner on a tie, the confidence check can reject the equal runner-up
         if (candidate_sad < state.best_sad) {
             state.second_sad = state.best_sad;
             state.best_sad = candidate_sad;
@@ -208,7 +228,11 @@ static void update_sad_pipeline(MatcherState &state,
 #pragma HLS UNROLL // Copy all fourteen pixels of the search row in parallel
             search_row[i] = search_window[int(state.candidate_row) + int(state.dy) + SEARCH_RADIUS][i];
         }
-        next.valid = inside;
+        // Keep all 49 time slots but only let candidates within the chosen radius compete
+        int radius = int(settings.radius);
+        bool within_radius = int(state.dx) >= -radius && int(state.dx) <= radius &&
+                             int(state.dy) >= -radius && int(state.dy) <= radius;
+        next.valid = inside && within_radius;
         next.first_row = state.candidate_row == 0;
         next.last_row = state.candidate_row == BLOCK_SIZE - 1;
         next.dx = state.dx;
@@ -327,12 +351,15 @@ static void advance_search(MatcherState &state)
     }
 }
 
-static bool confident_match(const MatcherState &state)
+static bool confident_match(const MatcherState &state, const MatchSettings &settings)
 {
 #pragma HLS INLINE // Put this helper inside the calling hardware block
-    bool textured = int(state.max_pixel) - int(state.min_pixel) >= MIN_CONTRAST;
-    bool distinct_match = int(state.second_sad) - int(state.best_sad) >= MIN_SAD_GAP;
-    bool close_match = state.best_sad <= BLOCK_SIZE * BLOCK_SIZE * MAX_MEAN_SAD;
+    bool textured = int(state.max_pixel) - int(state.min_pixel) >= int(settings.min_contrast);
+    // Radius zero has no runner-up, so it only passes when the uniqueness check is disabled
+    bool distinct_match = settings.min_sad_gap == 0 ||
+        (state.second_sad != NO_MATCH_SAD &&
+         int(state.second_sad) - int(state.best_sad) >= int(settings.min_sad_gap));
+    bool close_match = state.best_sad <= BLOCK_SIZE * BLOCK_SIZE * int(settings.max_mean_sad);
     // A stationary block can pass all three quality checks
     return textured && distinct_match && close_match;
 }
@@ -345,7 +372,7 @@ static bool confident_match(const MatcherState &state)
 static bool match_step(gray_t frame_banks[FRAME_BANK_COUNT][WORK_WIDTH * WORK_HEIGHT],
                        unsigned older_frame_bank, unsigned newer_frame_bank,
                        uint32_t snapshot[SNAPSHOT_WORDS], uint32_t frame_id,
-                       bool save_results, bool restart, bool enable)
+                       const MatchSettings &settings, bool save_results, bool restart, bool enable)
 {
 #pragma HLS INLINE // Put this helper inside the calling hardware block
     static gray_t reference_block[BLOCK_SIZE][BLOCK_SIZE];
@@ -365,7 +392,7 @@ static bool match_step(gray_t frame_banks[FRAME_BANK_COUNT][WORK_WIDTH * WORK_HE
     // The decision below must use those values, even after the helper functions update state
     const MatcherState state_before_step = state;
 
-    update_sad_pipeline(state, reference_block, search_window, restart, enable);
+    update_sad_pipeline(state, reference_block, search_window, settings, restart, enable);
     load_windows(state, frame_banks, older_frame_bank, newer_frame_bank,
                  reference_block, search_window, request, restart, enable);
 
@@ -446,19 +473,20 @@ static bool match_step(gray_t frame_banks[FRAME_BANK_COUNT][WORK_WIDTH * WORK_HE
     // Check confidence using the scores saved at the start of this call
     // WRITE_VECTOR uses this decision on a later call, so checking and saving happen separately
     // DRAIN leaves enough time for both, which helps the circuit meet its clock target
-    confident = confident_match(state_before_step);
+    confident = confident_match(state_before_step, settings);
     return finished;
 }
 
 void block_matching(pixel_stream &src, pixel_stream &dst,
                     uint32_t control, uint32_t request_id, uint32_t &completed_id,
-                    uint32_t snapshot[SNAPSHOT_WORDS])
+                    uint32_t snapshot[SNAPSHOT_WORDS], uint32_t config_word)
 {
 #pragma HLS INTERFACE mode=axis port=src // Receive pixel packets, transfer only when both sides are ready
 #pragma HLS INTERFACE mode=axis port=dst // Send the original pixel packets to the next block in the video path
 #pragma HLS INTERFACE mode=s_axilite port=control bundle=control offset=0x10 // Python can enable matching or clear the saved frames
 #pragma HLS INTERFACE mode=s_axilite port=request_id bundle=control offset=0x18 // Python writes a new nonzero ID to request results
 #pragma HLS INTERFACE mode=s_axilite port=completed_id bundle=control offset=0x20 // Python reads the ID of the finished request
+#pragma HLS INTERFACE mode=s_axilite port=config_word bundle=control offset=0x28 // Python sets confidence thresholds and search radius together
 #pragma HLS INTERFACE mode=s_axilite port=snapshot bundle=control offset=0x1000 // Expose the saved result array for Python to read
 #pragma HLS INTERFACE mode=ap_ctrl_none port=return // Run as pixels arrive, without a separate start command from Python
 #pragma HLS PIPELINE II=1 style=flp // Aim for one pixel per clock and let started work finish when input pauses
@@ -480,10 +508,12 @@ void block_matching(pixel_stream &src, pixel_stream &dst,
     static uint32_t next_frame_id = 0, frame_id = 0;
     static uint32_t active_request = 0, published_id = 0;
     static bool saving = false;
+    static MatchSettings settings = {};
 
     pixel_t pixel = src.read();
     // user marks the first pixel, also called SOF for start of frame
     if (pixel.user) {
+        settings = decode_settings((control & CONTROL_CUSTOM_CONFIG) ? config_word : DEFAULT_CONFIG_WORD);
         bool run_requested = (control & CONTROL_RUN) && !(control & CONTROL_RESET);
         // Keep the previous frame only if it arrived completely while matching was enabled
         bool continuing = frame_geometry_ok && frame_complete && frame_run && run_requested;
@@ -517,7 +547,7 @@ void block_matching(pixel_stream &src, pixel_stream &dst,
     unsigned newer_frame_bank = capture_frame_bank == 0 ? FRAME_BANK_COUNT - 1 : unsigned(capture_frame_bank) - 1;
     bool same_request = request_id == active_request;
     bool finished = match_step(frame_banks, older_frame_bank, newer_frame_bank, snapshot, frame_id,
-                               saving && same_request, bool(pixel.user),
+                               settings, saving && same_request, bool(pixel.user),
                                matching_enabled && history_frames == HISTORY_FRAME_COUNT);
 
     // The first pixel resets the search, actual comparisons start on later pixels
