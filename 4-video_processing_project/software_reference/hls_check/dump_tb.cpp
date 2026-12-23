@@ -1,5 +1,6 @@
 // Feeds PNG frames through block_matching() and dumps every snapshot.
-// argv[1]: list file (one absolute PNG path per line), argv[2]: output text file.
+// argv[1]: list file (one absolute PNG path per line), argv[2]: output text file,
+// argv[3] (optional): config_word in hex; when given, CONTROL_CUSTOM_CONFIG is set.
 // Output: one line per pair: "older_id newer_id w0 ... w879" (hex words).
 #include "block_matching.h"
 #include "sm/axipng.h"
@@ -18,6 +19,8 @@ int main(int argc, char **argv)
     if (paths.size() < 2) { std::cerr << "need 2 frames\n"; return 1; }
     paths.push_back(paths.back());            // one extra frame computes the last pair
     std::ofstream out(argv[2]);
+    uint32_t control = CONTROL_RUN, config_word = 0;
+    if (argc > 3) { config_word = uint32_t(std::strtoul(argv[3], NULL, 16)); control |= CONTROL_CUSTOM_CONFIG; }
     pixel_stream src, dst;
     static uint32_t snapshot[SNAPSHOT_WORDS];
     uint32_t completed = 0;
@@ -39,7 +42,7 @@ int main(int argc, char **argv)
                 px.keep = px.strb = 0xF;
                 px.id = 0; px.dest = 0;
                 src.write(px);
-                block_matching(src, dst, CONTROL_RUN, request, completed, snapshot);
+                block_matching(src, dst, control, request, completed, snapshot, config_word);
                 dst.read();
             }
         }

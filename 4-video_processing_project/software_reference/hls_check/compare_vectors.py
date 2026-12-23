@@ -1,10 +1,11 @@
 """Compare snapshots dumped from the HLS C simulation with of_ref.py (rules="hls").
 
-  python compare_vectors.py FRAMES_LIST HLS_VECTORS [--ref-rules]
+  python compare_vectors.py FRAMES_LIST HLS_VECTORS [--config HEX] [--ref-rules]
 
 FRAMES_LIST  the list of PNG paths given to dump_tb.cpp (one per line)
 HLS_VECTORS  the file dump_tb.cpp wrote: per pair "older_id newer_id w0 ... w879" (words in hex)
 Pair k (k = 0, 1, ...) is frames k -> k+1 of the list.
+--config     the config_word (hex) given to dump_tb.cpp; without it the hardware defaults are used.
 --ref-rules  also report how far the original software rules are from the hardware.
 """
 import argparse
@@ -16,15 +17,20 @@ import numpy as np
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 from gen_test import imread_rgb                                     # noqa: E402
 from of_ref import (box_down, block_flow, confident, decode_snapshot, flow_hls,   # noqa: E402
-                    subsample, texture, to_gray)
+                    pack_settings, subsample, texture, to_gray, unpack_settings)
 
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("frames_list")
     ap.add_argument("hls_vectors")
+    ap.add_argument("--config", help="config_word in hex")
     ap.add_argument("--ref-rules", action="store_true")
     a = ap.parse_args()
+    word = int(a.config, 16) if a.config else pack_settings()
+    con_t, gap_t, mean_t, radius = unpack_settings(word)
+    print("settings: %s config_word 0x%08X = min contrast %d, min SAD gap %d, max mean SAD %d, radius %d"
+          % ("custom" if a.config else "default", word, con_t, gap_t, mean_t, radius))
     paths = [p.strip() for p in open(a.frames_list) if p.strip()]
     lines = [l.split() for l in open(a.hls_vectors) if l.strip()]
     rgb = [imread_rgb(p) for p in paths]
@@ -33,7 +39,8 @@ def main():
     for k, parts in enumerate(lines):
         words = [int(parts[0]), int(parts[1])] + [int(x, 16) for x in parts[2:]]
         older, newer, hu, hv, hc = decode_snapshot(words)
-        su, sv, sc, _, _ = flow_hls(subsample(to_gray(rgb[k])), subsample(to_gray(rgb[k + 1])))
+        su, sv, sc, _, _ = flow_hls(subsample(to_gray(rgb[k])), subsample(to_gray(rgb[k + 1])),
+                                    con_t, gap_t, mean_t, radius)
         dv = int(((hu != su) | (hv != sv)).sum())
         dc = int((hc != sc).sum())
         ids_ok = (older, newer) == (k, k + 1)

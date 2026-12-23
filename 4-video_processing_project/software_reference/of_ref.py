@@ -2,9 +2,10 @@
 
 Two rule sets:
   rules="ref"  the original software rules (default, unchanged)
-  rules="hls"  the rules of block_matching/block_matching.cpp (13 Dec): every 4th pixel,
-               raster candidate order from (-3,-3), max-min contrast >= 16,
-               gap >= 64, best SAD <= 1536, (0,0) may be confident
+  rules="hls"  the rules of block_matching/block_matching.cpp (21 Dec, commit 417b049):
+               every 4th pixel, raster candidate order from (-r,-r), (0,0) may be confident.
+               Defaults: max-min contrast >= 16, gap >= 64, best SAD <= 1536, radius 3.
+               All four can be set from software through config_word (pack_settings()).
 
 Full-search block matching with SAD, integer arithmetic only, so the HLS
 version can be checked bit-exactly against it. Needs only NumPy; runs on
@@ -40,6 +41,26 @@ HLS_MIN_SAD_GAP = 64
 HLS_MAX_MEAN_SAD = 24
 HLS_MAX_SAD = B * B * HLS_MAX_MEAN_SAD          # 1536
 HLS_CONFIDENT_BIT = 16
+HLS_NO_MATCH_SAD = 16383                        # hardware value for "no such candidate"
+HLS_CONTROL_RUN = 1
+HLS_CONTROL_RESET = 2
+HLS_CONTROL_CUSTOM_CONFIG = 4                   # use config_word instead of the defaults
+HLS_CONFIG_OFFSET = 0x28
+
+
+def pack_settings(min_contrast=HLS_MIN_CONTRAST, min_gap=HLS_MIN_SAD_GAP,
+                  max_mean_sad=HLS_MAX_MEAN_SAD, radius=R):
+    """config_word of block_matching.h: bits 7:0 contrast, 21:8 gap, 29:22 max mean SAD, 31:30 radius."""
+    if not (0 <= min_contrast <= 255 and 0 <= min_gap <= 16383
+            and 0 <= max_mean_sad <= 255 and 0 <= radius <= R):
+        raise ValueError("setting out of range")
+    return int(min_contrast) | (int(min_gap) << 8) | (int(max_mean_sad) << 22) | (int(radius) << 30)
+
+
+def unpack_settings(word):
+    """Inverse of pack_settings. Returns min_contrast, min_gap, max_mean_sad, radius."""
+    word = int(word)
+    return word & 0xFF, (word >> 8) & 0x3FFF, (word >> 22) & 0xFF, (word >> 30) & 0x3
 
 
 def subsample(gray, ds=DS):
@@ -76,7 +97,8 @@ def block_flow(prev, cur, b=B, r=R, zero_mean=False, order=None):
     zero_mean=True (OPTIONAL, off in the agreed rules): each block and each candidate block
     has its own mean removed first, which makes the match insensitive to brightness changes.
     order: list of (u, v) candidates; the first minimum in this order wins (default candidates(r)).
-    second is the second-smallest cost including ties, as in the HLS code.
+    second is the second-smallest cost including ties, as in the HLS code;
+    INVALID when there is only one candidate.
     """
     h, w = prev.shape
     nby, nbx = h // b, w // b
@@ -98,7 +120,10 @@ def block_flow(prev, cur, b=B, r=R, zero_mean=False, order=None):
         costs[i] = np.where(ok, sad, INVALID)
     idx = costs.argmin(axis=0)                 # first minimum wins
     best = costs.min(axis=0)
-    second = np.partition(costs, 1, axis=0)[1]
+    if len(cand) > 1:
+        second = np.partition(costs, 1, axis=0)[1]
+    else:
+        second = np.full_like(best, INVALID)
     cu = np.array([c[0] for c in cand], np.int8)
     cv = np.array([c[1] for c in cand], np.int8)
     return cu[idx], cv[idx], best, second
@@ -115,16 +140,25 @@ def contrast(prev, b=B):
 def confident_hls(best, second, con, min_contrast=HLS_MIN_CONTRAST, min_gap=HLS_MIN_SAD_GAP,
                   max_sad=HLS_MAX_SAD):
     """HLS confidence: enough contrast, distinct best match, close match. (0,0) is allowed.
-    The keyword arguments exist only for threshold studies; the hardware uses the defaults."""
-    return ((con.astype(np.int32) >= min_contrast)
-            & (second.astype(np.int32) - best >= min_gap)
-            & (best.astype(np.int32) <= max_sad))
+    min_gap = 0 switches the distinct-match test off. With a gap above 0 a block that has
+    no second candidate (radius 0) is never confident, as in confident_match().
+    The hardware takes max_sad as 64 * max_mean_sad, so only multiples of 64 exist there."""
+    best = best.astype(np.int32)
+    second = second.astype(np.int32)
+    has_second = second < HLS_NO_MATCH_SAD        # a real SAD is at most 64 * 255 = 16320
+    distinct = (second - best >= min_gap) & has_second if min_gap > 0 else True
+    return (con.astype(np.int32) >= min_contrast) & distinct & (best <= max_sad)
 
 
-def flow_hls(prev_small, cur_small):
-    """HLS rules on 320x180 frames already made with subsample(to_gray(...))."""
-    u, v, best, second = block_flow(prev_small, cur_small, order=hls_candidates())
-    return u, v, confident_hls(best, second, contrast(prev_small)), best, second
+def flow_hls(prev_small, cur_small, min_contrast=HLS_MIN_CONTRAST, min_gap=HLS_MIN_SAD_GAP,
+             max_mean_sad=HLS_MAX_MEAN_SAD, radius=R):
+    """HLS rules on 320x180 frames already made with subsample(to_gray(...)).
+    The four settings are the fields of config_word; the defaults are the hardware defaults."""
+    if not 0 <= radius <= R:
+        raise ValueError("radius must be 0..%d" % R)
+    u, v, best, second = block_flow(prev_small, cur_small, r=radius, order=hls_candidates(radius))
+    conf = confident_hls(best, second, contrast(prev_small), min_contrast, min_gap, B * B * max_mean_sad)
+    return u, v, conf, best, second
 
 
 # Common entry point for the test scripts: one rule set, three threshold names.
@@ -139,13 +173,14 @@ def prepare(rgb, rules="ref"):
     return subsample(g) if rules == "hls" else box_down(g)
 
 
-def analyse(prev_small, cur_small, rules="ref", t1=None, t2=None, t3=None):
+def analyse(prev_small, cur_small, rules="ref", t1=None, t2=None, t3=None, radius=R):
     """Returns u, v, trusted. trusted = vectors the rule set marks as reliable
-    (for "hls" this includes reliable (0,0); use moving() to drop those)."""
+    (for "hls" this includes reliable (0,0); use moving() to drop those).
+    radius (0..3) is used by rules="hls" only."""
     d1, d2, d3 = RULE_DEFAULTS[rules]
     t1, t2, t3 = (d1 if t1 is None else t1), (d2 if t2 is None else t2), (d3 if t3 is None else t3)
     if rules == "hls":
-        u, v, best, second = block_flow(prev_small, cur_small, order=hls_candidates())
+        u, v, best, second = block_flow(prev_small, cur_small, r=radius, order=hls_candidates(radius))
         return u, v, confident_hls(best, second, contrast(prev_small), t1, t2, t3)
     u, v, best, second = block_flow(prev_small, cur_small)
     return u, v, confident(u, v, best, second, texture(prev_small), t1, t2, t3)
@@ -247,11 +282,11 @@ def flow_between(rgb_prev, rgb_cur, ds=DS, b=B, r=R, zero_mean=False, edge_rejec
 
     ds, b, r default to the project settings; thresholds are t_tex, t_amb, t_max.
     zero_mean and edge_reject are the two optional improvements (both off by default).
-    rules="hls" follows block_matching.cpp instead (fixed sizes and thresholds; the
-    other options are ignored).
+    rules="hls" follows block_matching.cpp instead with its default settings (r is the
+    search radius 0..3; the other options are ignored). Use flow_hls() for other settings.
     """
     if rules == "hls":
-        u, v, conf, _, _ = flow_hls(subsample(to_gray(rgb_prev)), subsample(to_gray(rgb_cur)))
+        u, v, conf, _, _ = flow_hls(subsample(to_gray(rgb_prev)), subsample(to_gray(rgb_cur)), radius=r)
         return u, v, conf
     if rules != "ref":
         raise ValueError("rules must be 'ref' or 'hls'")

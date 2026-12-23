@@ -1,0 +1,122 @@
+block_matching() of commit 417b049, Vitis HLS 2023.1 C simulation, 18 frames (17 pairs), 23 Dec 2026
+One run per setting; compared with of_ref.flow_hls() by hls_check/compare_vectors.py
+
+settings: default config_word 0xC6004010 = min contrast 16, min SAD gap 64, max mean SAD 24, radius 3
+pair  frames                        vector diff  confidence diff  confident
+   0  shift_basic/f000.png -> f001.p           0                0      98.1%
+   1  shift_basic/f001.png -> f002.p           0                0      97.5%
+   2  shift_basic/f002.png -> f003.p           0                0     100.0%
+   3  shift_basic/f003.png -> f004.p           0                0      93.4%
+   4  shift_basic/f004.png -> f005.p           0                0      97.6%
+   5  shift_basic/f005.png -> f000.p           0                0       2.4%
+   6  xiph_FourPeople/f000.png -> f0           0                0      81.0%
+   7  xiph_FourPeople/f001.png -> f0           0                0      61.4%
+   8  xiph_FourPeople/f002.png -> f0           0                0      61.5%
+   9  xiph_FourPeople/f003.png -> f0           0                0       0.0%
+  10  xiph_parkrun/f000.png -> f001.           0                0       4.7%
+  11  xiph_parkrun/f001.png -> f002.           0                0       0.8%
+  12  xiph_parkrun/f002.png -> f003.           0                0      32.5%
+  13  xiph_parkrun/f003.png -> f000.           0                0       0.8%
+  14  mb_Walking/f000.png -> f001.pn           0                0      20.6%
+  15  mb_Walking/f001.png -> f002.pn           0                0      19.8%
+  16  mb_Walking/f002.png -> f003.pn           0                0      18.3%
+
+17 pairs, 14960 blocks
+rules='hls' vs HLS: 0 blocks with a different vector, 0 with a different confidence bit, 0 pairs with wrong frame IDs
+RESULT: MATCH
+
+settings: custom config_word 0x87802008 = min contrast 8, min SAD gap 32, max mean SAD 30, radius 2
+pair  frames                        vector diff  confidence diff  confident
+   0  shift_basic/f000.png -> f001.p           0                0      99.0%
+   1  shift_basic/f001.png -> f002.p           0                0      98.2%
+   2  shift_basic/f002.png -> f003.p           0                0      51.0%
+   3  shift_basic/f003.png -> f004.p           0                0      96.4%
+   4  shift_basic/f004.png -> f005.p           0                0      51.7%
+   5  shift_basic/f005.png -> f000.p           0                0      10.2%
+   6  xiph_FourPeople/f000.png -> f0           0                0      96.2%
+   7  xiph_FourPeople/f001.png -> f0           0                0      66.9%
+   8  xiph_FourPeople/f002.png -> f0           0                0      68.1%
+   9  xiph_FourPeople/f003.png -> f0           0                0       0.0%
+  10  xiph_parkrun/f000.png -> f001.           0                0      99.8%
+  11  xiph_parkrun/f001.png -> f002.           0                0      24.3%
+  12  xiph_parkrun/f002.png -> f003.           0                0      57.5%
+  13  xiph_parkrun/f003.png -> f000.           0                0       3.4%
+  14  mb_Walking/f000.png -> f001.pn           0                0      29.3%
+  15  mb_Walking/f001.png -> f002.pn           0                0      29.2%
+  16  mb_Walking/f002.png -> f003.pn           0                0      28.4%
+
+17 pairs, 14960 blocks
+rules='hls' vs HLS: 0 blocks with a different vector, 0 with a different confidence bit, 0 pairs with wrong frame IDs
+RESULT: MATCH
+
+settings: custom config_word 0x46004010 = min contrast 16, min SAD gap 64, max mean SAD 24, radius 1
+pair  frames                        vector diff  confidence diff  confident
+   0  shift_basic/f000.png -> f001.p           0                0      98.1%
+   1  shift_basic/f001.png -> f002.p           0                0      16.7%
+   2  shift_basic/f002.png -> f003.p           0                0       3.8%
+   3  shift_basic/f003.png -> f004.p           0                0      33.0%
+   4  shift_basic/f004.png -> f005.p           0                0       4.3%
+   5  shift_basic/f005.png -> f000.p           0                0       3.0%
+   6  xiph_FourPeople/f000.png -> f0           0                0      81.0%
+   7  xiph_FourPeople/f001.png -> f0           0                0      61.7%
+   8  xiph_FourPeople/f002.png -> f0           0                0      61.8%
+   9  xiph_FourPeople/f003.png -> f0           0                0       0.0%
+  10  xiph_parkrun/f000.png -> f001.           0                0       4.7%
+  11  xiph_parkrun/f001.png -> f002.           0                0       0.5%
+  12  xiph_parkrun/f002.png -> f003.           0                0      35.2%
+  13  xiph_parkrun/f003.png -> f000.           0                0       0.5%
+  14  mb_Walking/f000.png -> f001.pn           0                0      23.3%
+  15  mb_Walking/f001.png -> f002.pn           0                0      21.1%
+  16  mb_Walking/f002.png -> f003.pn           0                0      19.8%
+
+17 pairs, 14960 blocks
+rules='hls' vs HLS: 0 blocks with a different vector, 0 with a different confidence bit, 0 pairs with wrong frame IDs
+RESULT: MATCH
+
+settings: custom config_word 0x06000010 = min contrast 16, min SAD gap 0, max mean SAD 24, radius 0
+pair  frames                        vector diff  confidence diff  confident
+   0  shift_basic/f000.png -> f001.p           0                0     100.0%
+   1  shift_basic/f001.png -> f002.p           0                0     100.0%
+   2  shift_basic/f002.png -> f003.p           0                0     100.0%
+   3  shift_basic/f003.png -> f004.p           0                0     100.0%
+   4  shift_basic/f004.png -> f005.p           0                0     100.0%
+   5  shift_basic/f005.png -> f000.p           0                0      16.2%
+   6  xiph_FourPeople/f000.png -> f0           0                0      81.0%
+   7  xiph_FourPeople/f001.png -> f0           0                0      80.8%
+   8  xiph_FourPeople/f002.png -> f0           0                0      80.8%
+   9  xiph_FourPeople/f003.png -> f0           0                0       9.1%
+  10  xiph_parkrun/f000.png -> f001.           0                0       4.7%
+  11  xiph_parkrun/f001.png -> f002.           0                0       2.6%
+  12  xiph_parkrun/f002.png -> f003.           0                0      48.0%
+  13  xiph_parkrun/f003.png -> f000.           0                0       4.0%
+  14  mb_Walking/f000.png -> f001.pn           0                0      40.9%
+  15  mb_Walking/f001.png -> f002.pn           0                0      42.3%
+  16  mb_Walking/f002.png -> f003.pn           0                0      43.6%
+
+17 pairs, 14960 blocks
+rules='hls' vs HLS: 0 blocks with a different vector, 0 with a different confidence bit, 0 pairs with wrong frame IDs
+RESULT: MATCH
+
+settings: custom config_word 0x06004010 = min contrast 16, min SAD gap 64, max mean SAD 24, radius 0
+pair  frames                        vector diff  confidence diff  confident
+   0  shift_basic/f000.png -> f001.p           0                0       0.0%
+   1  shift_basic/f001.png -> f002.p           0                0       0.0%
+   2  shift_basic/f002.png -> f003.p           0                0       0.0%
+   3  shift_basic/f003.png -> f004.p           0                0       0.0%
+   4  shift_basic/f004.png -> f005.p           0                0       0.0%
+   5  shift_basic/f005.png -> f000.p           0                0       0.0%
+   6  xiph_FourPeople/f000.png -> f0           0                0       0.0%
+   7  xiph_FourPeople/f001.png -> f0           0                0       0.0%
+   8  xiph_FourPeople/f002.png -> f0           0                0       0.0%
+   9  xiph_FourPeople/f003.png -> f0           0                0       0.0%
+  10  xiph_parkrun/f000.png -> f001.           0                0       0.0%
+  11  xiph_parkrun/f001.png -> f002.           0                0       0.0%
+  12  xiph_parkrun/f002.png -> f003.           0                0       0.0%
+  13  xiph_parkrun/f003.png -> f000.           0                0       0.0%
+  14  mb_Walking/f000.png -> f001.pn           0                0       0.0%
+  15  mb_Walking/f001.png -> f002.pn           0                0       0.0%
+  16  mb_Walking/f002.png -> f003.pn           0                0       0.0%
+
+17 pairs, 14960 blocks
+rules='hls' vs HLS: 0 blocks with a different vector, 0 with a different confidence bit, 0 pairs with wrong frame IDs
+RESULT: MATCH

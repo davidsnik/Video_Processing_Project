@@ -9,7 +9,8 @@ The model was written before `block_matching/` (13 Dec) was on GitHub, so it sta
 | | `rules="hls"` (hardware, main) | `rules="ref"` (original software design) |
 |---|---|---|
 | Downsampling | Every 4th pixel of every 4th row | Mean of each 4×4 tile |
-| Trusted if | max − min ≥ 16, gap ≥ 64, best ≤ 1536 | texture sum ≥ 128, gap ≥ 32, best ≤ 2000 |
+| Trusted if | max − min ≥ 16, gap ≥ 64, best ≤ 1536 (defaults; settable from software since 21 Dec) | texture sum ≥ 128, gap ≥ 32, best ≤ 2000 |
+| Search radius | 3 by default, 0–3 settable from software | 3 |
 | (0,0) | Can be trusted ("reliably not moving") | Never shown |
 | Output | 880 vectors + trusted bit, snapshot encoding | Colour overlay |
 
@@ -25,6 +26,20 @@ The teammate's `block_matching()` (commit `84c863f`) was run unchanged in Vitis 
 | `rules="ref"` vs HLS | 18.8% of blocks have a different vector, 15.1% are shown differently |
 
 So `rules="hls"` can stand in for the hardware: tests and threshold experiments can run in Python and the results will be the same on the FPGA. Full output: `results/hls_check_csim.txt`. Four of the 36 pairs join two different sequences; they still match.
+
+### Re-check after the settings register was added (23 Dec)
+
+Commit `417b049` (21 Dec) added a `config_word` register (minimum contrast, minimum SAD gap, maximum mean SAD, search radius 0–3) and a control bit that selects it. `of_ref.py` now has the same settings (`flow_hls(..., min_contrast, min_gap, max_mean_sad, radius)`, `pack_settings()`), and `hls_check/` can pass a config word to the C simulation. The new `block_matching()` was run unchanged on 18 frames (17 pairs, 14,960 blocks per run, frame IDs correct in every run: synthetic shift, FourPeople, parkrun, Middlebury Walking), once per setting:
+
+| Setting (contrast / gap / max mean SAD / radius) | Config word | Different vectors | Different confidence bits |
+|---|---|---|---|
+| Default 16 / 64 / 24 / 3 (control bit 2 clear) | none | 0 | 0 |
+| 8 / 32 / 30 / 2 | `0x87802008` | 0 | 0 |
+| 16 / 64 / 24 / 1 | `0x46004010` | 0 | 0 |
+| 16 / 0 / 24 / 0 (gap test off) | `0x06000010` | 0 | 0 |
+| 16 / 64 / 24 / 0 (no block trusted, as designed) | `0x06004010` | 0 | 0 |
+
+Full output: `results/hls_check_csim_417b049.txt`. This is a smaller frame set than the 15 Dec run; the 36-pair set was not repeated. Only C simulation was run: no RTL co-simulation and nothing on a board.
 
 ## Results with the hardware rules (15 Dec)
 
@@ -115,13 +130,13 @@ Findings:
 - **Contrast 16** removes few wrong vectors on these tests; lowering it to 8 gives slightly more right vectors. These test images have no camera noise, and on a real camera the contrast test also rejects noisy flat areas, so 16 is a safe value.
 - **Max SAD** matters little between 1024 and 2048.
 - **4×4 mean with the same thresholds** is not better here: averaging smooths the image, so the gaps get smaller and fewer blocks pass. It might help with camera noise, which these tests cannot measure.
-- Conclusion: the hardware values are a reasonable middle. If wrong arrows are a problem in the demo, raise the gap first. This needs a new bitstream unless the thresholds become registers (`RULES_TO_AGREE.md`, D7).
+- Conclusion: the hardware values are a reasonable middle. If wrong arrows are a problem in the demo, raise the gap first. Since commit `417b049` the thresholds are in a register, so this can be done from the notebook without a new bitstream.
 
 ## Files
 
 | File | What it does |
 |---|---|
-| `of_ref.py` | The model. `flow_between(prev, cur, rules="ref" or "hls")`, `flow_hls()`, `encode_snapshot()` / `decode_snapshot()`, colour overlay. Integer-only. `python of_ref.py` runs a self-test |
+| `of_ref.py` | The model. `flow_between(prev, cur, rules="ref" or "hls")`, `flow_hls()` (hardware settings as arguments), `pack_settings()` / `unpack_settings()` for the config word, `encode_snapshot()` / `decode_snapshot()`, colour overlay. Integer-only. `python of_ref.py` runs a self-test |
 | `gen_test.py` | Synthetic test sequences with known motion (12 frames each, with `frames.txt` for streamulator and `gt.json`); frame extraction from video or `.y4m` |
 | `view.py` | Colour overlay on a folder of frames (`--rules hls` or `ref`); threshold sweep; histograms |
 | `eval.py` | Accuracy on the synthetic tests (`--rules`) |
@@ -129,7 +144,7 @@ Findings:
 | `bench.py` | Software speed with per-stage timing; same script for PC and PYNQ ARM |
 | `param_sweep.py` | Downsample 4 or 8 × radius 2, 3, 4 |
 | `compare_hls.py` | Pixel comparison of streamulator output pictures. **Not useful for the current HLS block**, which does not change the picture; use `hls_check/` |
-| `hls_check/` | Runs `block_matching()` in C simulation on PNG frames, dumps every snapshot, compares the vectors with `rules="hls"` |
+| `hls_check/` | Runs `block_matching()` in C simulation on PNG frames, dumps every snapshot, compares the vectors with `rules="hls"`; optional config word for non-default settings |
 | `threshold_study.py` | Hardware rules: change one threshold at a time, count right and wrong vectors |
 | `demo_arrows.py` | PC demo of what the board will show: hardware rules, arrows drawn on a 720p video |
 | `experiments_performance.py` | Hardware rules with one design change at a time (pixel bits, search range, pyramid, averaging, finer blocks): accuracy and rough hardware cost |

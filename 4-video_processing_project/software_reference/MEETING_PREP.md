@@ -2,6 +2,23 @@
 
 Prepared from the software side. Hardware facts below were read from `block_matching.cpp` / `.h` at commit `84c863f`; line numbers refer to that version. Please correct anything that is wrong.
 
+## 0. Update 23 Dec: after hardware commit `417b049`
+
+The rest of this document is the 18 Dec version and is kept as written. Status of its items against commit `417b049` (21 Dec), from reading that commit:
+
+| Item | Status |
+|---|---|
+| Decision A, H7: thresholds as registers | Done: one `config_word` register at `0x28` (contrast, gap, max mean SAD) and, in addition, search radius 0–3 |
+| H8: registers start at 0 | Solved: control bit 2 selects `config_word`; with it clear the built-in defaults apply |
+| H2: no project bitstream | Done: `block_matching/build/block_matching.bit` and `.hwh` (Vivado 2026.1) are in the repo. Not yet run on a board by the software side |
+| H1 timing, H4 build reports | Open: no timing or utilization report in the repo (only `.bit` and `.hwh` are un-ignored) |
+| H3 tool version | Open: build script unchanged, bitstream built with 2026.1 |
+| H12 co-simulation | Open: config still uses `--interfaces-only`; no result recorded |
+| Decision B (rim switch), C (mean removal), D (demo form) | Not in this commit |
+| H5, H9, H10, H11 | Need a board |
+
+Software side: `of_ref.py` and `hls_check/` follow the new interface; the new code matches the model in C simulation in 5 settings (README, "Re-check after the settings register was added").
+
 ## 1. Where we stand
 
 | Item | Status |
