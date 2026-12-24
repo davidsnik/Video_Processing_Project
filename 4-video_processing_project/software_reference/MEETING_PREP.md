@@ -29,6 +29,8 @@ Software side: `of_ref.py` and `hls_check/` follow the new interface; the new co
 | H11 which frames a snapshot describes | Confirmed again in C simulation with a register script (README, "Register emulator and live view"). On-board check still open |
 | Software baseline for the speed comparison | `bench.py` times the hardware rules in NumPy and in C. PC numbers in the README; the board's processor is not measured yet |
 | New tool | `sim_matcher.py` emulates the block's registers and snapshot RAM on a PC (equal to the C simulation at 86 checkpoints), so notebook code can be tested without a board |
+| New question H13: PYNQ image on the board | The board the software side used on 20 Nov reported PYNQ v2.5 (Python 3.6, old NumPy and OpenCV), while the overlay is built with Vivado 2026.1. Checked on a PC: the v2.5 hardware-handoff parser reads `block_matching.hwh` and finds every IP and register the notebooks use (`check_hwh.py`), and `live_view.py`, `flow_filters.py`, `of_ref.py`, `bench.py` and the cells of `Live_Demo.ipynb` pass their tests under Python 3.6 with NumPy 1.13 (README, "Software versions on the board"). Open: which image is on the demo board, and has the 2026.1 bitstream been loaded with it? |
+| Software frame rate with drawing (manual 6.1) | `bench.py --draw` times frame in → vectors → arrows drawn on the frame. Laptop: 20 to 28 ms per frame with NumPy, 5 to 13 ms with C, depending on how many arrows the video gives (README, "Software speed"). The board's processor is not measured yet |
 
 ## 1. Where we stand
 

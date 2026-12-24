@@ -1,0 +1,6 @@
+label,rules,impl,pairs,updates_per_s,ms_per_update,stages
+laptop Windows xiph_FourPeople,hls,numpy+draw,23,49.310,20.2797,small=1.2838 match=15.0005 conf=0.6443 draw=3.0337
+laptop Windows xiph_FourPeople,hls,c+draw,23,184.500,5.4201,small=0.2053 match=1.8968 conf=0.0000 draw=3.0142
+laptop Windows xiph_parkrun,hls,numpy+draw,23,36.193,27.6293,small=1.3331 match=14.9810 conf=0.6929 draw=10.2682
+laptop Windows xiph_parkrun,hls,c+draw,23,76.419,13.0858,small=0.2276 match=1.8892 conf=0.0000 draw=10.5819
+laptop Windows synthetic,hls,c+draw,30,34.744,28.7824,small=0.2319 match=1.8363 conf=0.0000 draw=26.2640

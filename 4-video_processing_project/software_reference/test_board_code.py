@@ -224,5 +224,20 @@ def test_c_version_equals_the_model():
     assert c_flow.self_check(c_flow.CFlow(), pairs=12) == 12 * 6 * 880
 
 
+def test_bench_draw_stage_counts_marks_and_keeps_the_frames():
+    import bench
+    frames = bench.synthetic_frames(3)
+    before = [f.copy() for f in frames]
+    settings = (16, 64, 24, 3)
+    drawer = bench.Drawer(settings[3])
+    total, stages, words = bench.run_hls_numpy(frames, settings, drawer)
+    plain_total, plain_stages, plain_words = bench.run_hls_numpy(frames, settings)
+    assert (words == plain_words).all()                     # drawing does not change the result
+    assert all((a == b).all() for a, b in zip(frames, before))      # it draws on copies
+    assert drawer.updates == 2 and drawer.arrows > 2 * 400  # the tiles move 1 unit: most blocks get an arrow
+    assert stages["draw"] > 0 and plain_stages["draw"] == 0
+    assert total >= stages["draw"]
+
+
 def test_pack_settings_is_the_register_layout():
     assert pack_settings() == 16 | (64 << 8) | (24 << 22) | (3 << 30)

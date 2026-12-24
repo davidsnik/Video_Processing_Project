@@ -203,12 +203,29 @@ Not emulated: frames of the wrong size, a stalled video stream, AXI-Lite timing,
 
 - PC: `python live_view.py` (built-in scene) or `python live_view.py --video clip.mp4`. `--repeat 2` imitates a 30 frames/s source on a 60 Hz output.
 - Board: copy `live_view.py`, `flow_filters.py`, `of_ref.py` and `Live_Demo.ipynb` beside `block_matching.bit` and `.hwh` and open the notebook. The same notebook runs on a PC, where it uses the emulator.
-- **Which frame is behind the arrows.** `readframe()` in the PYNQ driver (`pynq/lib/video/dma.py`) hands out the buffer two frames behind the one being written, and our design has 4 frame buffers (`C_NUM_FSTORES` in `block_matching.hwh`). Taken right after a snapshot, that is one of the two frames the vectors belong to. This is read from the driver source and built into the emulator; it has not been checked on a board.
+- **Which frame is behind the arrows.** `readframe()` in the PYNQ driver (`pynq/lib/video/dma.py`) hands out the buffer two frames behind the one being written, and our design has 4 frame buffers (`C_NUM_FSTORES` in `block_matching.hwh`). Taken right after a snapshot, that is one of the two frames the vectors belong to. This is read from the driver source (PYNQ v3.0.1 and v2.5: the code of `readframe()` is the same, and v2.5 always uses 4 buffers) and built into the emulator; it has not been checked on a board.
 - **30 frames/s sources.** A camera picture at 30 frames/s on a 60 Hz HDMI output repeats every frame, so every second frame pair is identical and its snapshot shows no motion. The viewer then asks again, timed so that the next pair starts an odd number of frames later (`MotionReader.wait_for_other_pairs`). In the emulator, 50% of the updates show motion without this and 100% with it. An untimed second request lands on an identical pair again when the Python loop takes between about 6 and 23 ms (emulator, tested at 9 and 21 ms).
 
-`test_board_code.py` holds 22 tests of this code against the emulator: `python -m pytest test_board_code.py`.
+`test_board_code.py` holds 24 tests of this code against the emulator: `python -m pytest test_board_code.py`.
 
 **Not verified: none of this has run on a board.** On the laptop the viewer reaches about 20 updates per second with drawing and 59 without, but that is the emulator on a PC and says nothing about the board's processor. Section 4 of `Live_Demo.ipynb` measures the real snapshot rate (item H10 of `MEETING_PREP.md`). The HDMI output mode uses `hdmi_out.writeframe`, which has not been tried with this design.
+
+### Software versions on the board (24 Dec)
+
+The board we used on 20 Nov reported `pynq.__version__` = 2.5. The build scripts of the PYNQ v2.5 image install Python 3.6 and take NumPy, OpenCV and Pillow from Ubuntu 18.04 packages, so they are old (probably NumPy 1.13, OpenCV 3.2, Pillow 5.1; these three were not read from the board). The course manual only says that the SD card holds "the latest PYNQ image"; whether the demo board has the same image is not known. Run `python3 -c "import pynq, sys, numpy, cv2; print(pynq.__version__, sys.version, numpy.__version__, cv2.__version__)"` on it once.
+
+What was checked on a PC for that image:
+
+| Check | Result |
+|---|---|
+| `test_board_code.py` under Python 3.6.13, NumPy 1.13.3, Pillow 5.1.0, OpenCV 3.3.1, IPython 7.16 (conda environment on Windows) | 24 passed; without OpenCV and IPython 21 passed, 3 skipped |
+| All code cells of `Live_Demo.ipynb`, `python of_ref.py`, `python c_flow.py`, `bench.py` (NumPy, C, `--draw`), `live_view.py` in the same environment | run without error |
+| `check_hwh.py`: the hardware-handoff parser of PYNQ v2.5 (`pynq/pl_server/hwh_parser.py`, run unchanged) on `block_matching/build/block_matching.hwh`, which Vivado 2026.1 wrote | It finds `video/block_matching_0` (0x43C8_0000, registers at 0x10, 0x18, 0x20, 0x28, memory at 0x1000), the video DMA with both interrupts, the `hdmi_in` and `hdmi_out` hierarchies; colour converter and pixel packer registers are where the v2.5 drivers write them |
+| `pynq/lib/video/dma.py` v2.5 against v3.0.1 | `readframe()`, `writeframe()` and `tie()` have the same logic; reading frames while input and output are tied is supported (the output's buffer list follows the input's) |
+
+To repeat the first two rows: `conda create -p py36env python=3.6 numpy=1.13.3 pillow=5.1.0 pytest opencv=3.3.1 ipython`.
+
+Not covered: the ARM processor (speed, C compiler), the PYNQ drivers themselves on Python 3.6, loading the 2026.1 bitstream with PYNQ v2.5, and any video on a board.
 
 ## Software speed (24 Dec)
 
@@ -228,6 +245,17 @@ Not emulated: frames of the wrong size, a stalled video stream, AXI-Lite timing,
 - `--rules ref` times the original software rules with the colour overlay as before (54 ms per update on this laptop).
 - PC numbers of this section: `results/speed_pc.csv`.
 
+**With drawing (`--draw`).** The course manual (6.1) asks for the frame rate of the software version's output stream. `--draw` adds one stage to an update: decode the words, apply the display filters, draw arrows and dots on the 1280×720 frame (`live_view.draw_motion`, OpenCV 4.12 here). One update is then one frame in and one frame with arrows out. The drawing time grows with the number of marks, so it depends on the video:
+
+| Frames (RGBA, same laptop) | Marks per update | NumPy + drawing | C + drawing | of which drawing |
+|---|---|---|---|---|
+| Xiph FourPeople (little motion) | 8 arrows, 536 dots | 20.3 ms (49 per second) | 5.4 ms (185 per second) | 3.0 ms |
+| Xiph parkrun (the camera follows a runner) | 305 arrows, 42 dots | 27.6 ms (36 per second) | 13.1 ms (76 per second) | 10.3 to 10.6 ms |
+| `--synthetic` (every block moves) | 829 arrows, 21 dots | not recorded | 28.8 ms (35 per second) | 26.3 ms |
+
+- Reading a frame from the video DMA and showing the result (HDMI or browser) are still not included; on the board `live_view.py` reports those per stage.
+- These are laptop numbers (`results/speed_pc_draw.csv`); the board's processor is not measured.
+
 ## Files
 
 | File | What it does |
@@ -237,7 +265,7 @@ Not emulated: frames of the wrong size, a stalled video stream, AXI-Lite timing,
 | `view.py` | Colour overlay on a folder of frames (`--rules hls` or `ref`); threshold sweep; histograms |
 | `eval.py` | Accuracy on the synthetic tests (`--rules`) |
 | `eval_middlebury.py` | Endpoint error on the Middlebury flow data set (ground truth) (`--rules`) |
-| `bench.py` | Software speed with per-stage timing; same script for PC and PYNQ ARM. `--rules hls` (default) or `ref`, `--impl numpy` or `c` |
+| `bench.py` | Software speed with per-stage timing; same script for PC and PYNQ ARM. `--rules hls` (default) or `ref`, `--impl numpy` or `c`, `--draw` adds drawing the arrows |
 | `c_ref/block_match.c`, `c_flow.py` | The hardware rules in plain C and its ctypes loader with a self-check against `flow_hls` |
 | `param_sweep.py` | Downsample 4 or 8 × radius 2, 3, 4 |
 | `compare_hls.py` | Pixel comparison of streamulator output pictures. **Not useful for the current HLS block**, which does not change the picture; use `hls_check/` |
@@ -250,7 +278,8 @@ Not emulated: frames of the wrong size, a stalled video stream, AXI-Lite timing,
 | `postfilter_study.py`, `filter_picture.py` | Effect of the display filters on the test data; before/after picture of one frame pair |
 | `sim_matcher.py` | Emulator of the block's registers and snapshot RAM, with stand-ins for `hdmi_in` / `hdmi_out` (PC) |
 | `live_view.py`, `Live_Demo.ipynb` | Continuous view: snapshot, filters, arrows over the video, timing statistics (board and PC) |
-| `test_board_code.py` | Tests of `live_view.py`, `flow_filters.py` and the emulator (pytest) |
+| `test_board_code.py` | Tests of `live_view.py`, `flow_filters.py`, the emulator and the drawing stage of `bench.py` (pytest) |
+| `check_hwh.py` | PC check that the PYNQ release on the board can read `block_matching.hwh` and finds the IP and registers the notebooks use |
 | `experiments.py`, `experiments_filters.py` | Trials of optional improvements (not agreed) |
 | `RULES_TO_AGREE.md` | Every rule shared by software and hardware, and what needs a decision |
 | `change_proposal.md` | Two optional changes with data: block-mean removal, rim rejection |
