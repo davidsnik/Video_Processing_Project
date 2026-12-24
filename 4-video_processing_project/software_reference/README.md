@@ -1,6 +1,6 @@
 # Software reference for the optical-flow project
 
-Python (NumPy) model of full-search block matching, plus scripts for test data, accuracy, speed, and checking the HLS block.
+Python (NumPy) model of full-search block matching, plus scripts for test data, accuracy, speed, and checking the HLS block. Since 24 Dec also the code for the board side: a live view of the vectors, display filters, and an emulator of the block's registers to develop that code without a board.
 
 ## Two rule sets
 
@@ -132,6 +132,102 @@ Findings:
 - **4×4 mean with the same thresholds** is not better here: averaging smooths the image, so the gaps get smaller and fewer blocks pass. It might help with camera noise, which these tests cannot measure.
 - Conclusion: the hardware values are a reasonable middle. If wrong arrows are a problem in the demo, raise the gap first. Since commit `417b049` the thresholds are in a register, so this can be done from the notebook without a new bitstream.
 
+## Display filters in Python (24 Dec)
+
+`flow_filters.py` hides vectors after a snapshot has been read. Nothing changes in the hardware: the filters use only `dx`, `dy` and the trusted bit of the 880 blocks, so they run on the board's processor in the notebook.
+
+| Filter | Shows a trusted vector only if |
+|---|---|
+| B: rim | neither `dx` nor `dy` reaches the search radius (−3 or +3 by default) |
+| N: neighbours | at least 3 of the 8 neighbouring blocks have a vector within 1 in `dx` and `dy` |
+| T: temporal | it is within 1 of the same block's vector in the previous frame pair |
+
+`postfilter_study.py`: hardware rules, same data and scoring as the threshold study (`results/postfilter_hls.csv`). % of blocks shown with a right / wrong vector:
+
+| Filter | Middlebury right / wrong | Shift within ±3: right | Brightness test: wrong | Too-fast test: wrong |
+|---|---|---|---|---|
+| none | 38.0% / 4.8% | 69.9% | 10.7% | 19.4% |
+| B | 34.7% / 1.4% | 34.9% | 2.0% | 0.4% |
+| N | 37.8% / 3.9% | 69.9% | 7.0% | 18.7% |
+| **B + N** | **34.6% / 1.1%** | **34.9%** | **1.4%** | **0.2%** |
+
+T needs an earlier pair, so it is measured on fewer pairs (Middlebury 6, synthetic 5 per test). On those: none 41.6% / 5.7%, 69.8%, 10.6%, 19.2%; T 41.0% / 4.2%, 0.0%, 0.0%, 14.4%; B + N + T 38.0% / 1.0%, 0.0%, 0.0%, 0.2%.
+
+Real video, compared with Farneback flow (`check_real_video.py --filters`, `results/real_video_check_filters_hls.txt`):
+
+| Clip | Arrows without filters: share of blocks, agreeing with Farneback | With B + N | Arrows removed, of which agreed with Farneback |
+|---|---|---|---|
+| Quiet street | 0.4%, 87.4% | 0.3%, 87.4% | 16, 14 |
+| Busy intersection | 14.1%, 49.0% | 7.2%, **90.8%** | 1,765, 94 |
+| Crosswalk | 48.7%, 97.7% | 48.2%, 98.6% | 146, 32 |
+| Walking feet | 25.0%, 83.8% | 14.8%, 96.2% | 2,615, 1,724 |
+
+Busy intersection, frames 60 → 61, without filters (left) and with B + N (right); made with `filter_picture.py`:
+
+![](results/filters_intersection.jpg)
+
+Findings:
+- **Rim (B) removes most wrong vectors**: almost all from motion beyond the search range (19.4% → 0.4%), most from the brightness test, and the wrong vertical arrows on the building with repeating windows.
+- **Its price is real motion of exactly 3 units.** In the shift test the right vectors halve (69.9% → 34.9%), and in the walking clip two thirds of the removed arrows agreed with Farneback. It is therefore a switch: `DisplayFilter(rim=False)`.
+- **Neighbours (N)** is a small gain at almost no cost in right vectors.
+- **Temporal (T)** removes the brightness errors completely, but it hides every vector when the motion changes from one frame to the next (shift test: 0.0% right). It is off by default.
+- The live view uses B + N by default. With the search radius set below 3, the rim rule follows the radius in use.
+- Decision B (a rim switch inside the hardware) is not needed for the demo any more; whether to add it anyway is open.
+
+## Register emulator and live view (24 Dec)
+
+### `sim_matcher.py`: the block's registers on a PC
+
+`SimMatcher` stands in for `overlay.video.block_matching_0`: it offers `read()`, `write()` and `mmio.array` and answers like the hardware, with `of_ref.py` computing the vectors. `SimOverlay` adds stand-ins for `hdmi_in` and `hdmi_out`. Notebook code for the board can be written and tested with it.
+
+It was checked against the HLS code. `hls_check/trace_tb.cpp` runs `block_matching()` of commit `417b049` in C simulation (Vitis HLS 2023.1) with a script of register writes over 24 frames: first request, a held result, cancelling with request 0, replacing a request in the middle of a frame, custom settings, reset, run off and on. `hls_check/compare_trace.py` runs the same script on the emulator. **At all 86 checkpoints `completed_id` and all 882 snapshot words are equal** (`results/sim_matcher_trace_417b049.txt`).
+
+When results appear, as seen in this C simulation (pixel number within a frame, first pixel = 0):
+
+| Event | Visible after pixel |
+|---|---|
+| Vector of block i stored in the snapshot RAM | 677 × (i + 1): block 0 after 677, block 879 after 595,760 |
+| Older and newer frame ID stored | 595,761 and 595,762 |
+| `completed_id` becomes the request ID | 595,774 of 921,600 (64.6% of the frame) |
+
+What follows for Python code:
+- A request written while frame j arrives is taken at the start of frame j+1 and gives the motion from frame j−1 to frame j.
+- While a request is served, the snapshot RAM holds a mix of old and new vectors. Read it only when `completed_id` equals the request (as `read_motion()` in the notebook and `MotionReader` do).
+- One map per frame (60 per second) is possible only if the next request is written before the next frame starts. With the standard 1280×720 60 Hz timing (750 lines per frame) that leaves about 6 ms; this is a calculation, not a measurement.
+
+Not emulated: frames of the wrong size, a stalled video stream, AXI-Lite timing, the blanking interval.
+
+### `live_view.py` and `Live_Demo.ipynb`: arrows on the video, continuously
+
+`run_live()` repeats: read a snapshot, apply the display filters, take a video frame with `hdmi_in.readframe()`, draw the arrows, show the picture. It shows it in the notebook cell, in a desktop window, on the HDMI output, or not at all (to measure the snapshot rate alone). At the end it prints updates per second, the time per stage, the video frames per snapshot and the frame rate computed from the frame IDs.
+
+- PC: `python live_view.py` (built-in scene) or `python live_view.py --video clip.mp4`. `--repeat 2` imitates a 30 frames/s source on a 60 Hz output.
+- Board: copy `live_view.py`, `flow_filters.py`, `of_ref.py` and `Live_Demo.ipynb` beside `block_matching.bit` and `.hwh` and open the notebook. The same notebook runs on a PC, where it uses the emulator.
+- **Which frame is behind the arrows.** `readframe()` in the PYNQ driver (`pynq/lib/video/dma.py`) hands out the buffer two frames behind the one being written, and our design has 4 frame buffers (`C_NUM_FSTORES` in `block_matching.hwh`). Taken right after a snapshot, that is one of the two frames the vectors belong to. This is read from the driver source and built into the emulator; it has not been checked on a board.
+- **30 frames/s sources.** A camera picture at 30 frames/s on a 60 Hz HDMI output repeats every frame, so every second frame pair is identical and its snapshot shows no motion. The viewer then asks again, timed so that the next pair starts an odd number of frames later (`MotionReader.wait_for_other_pairs`). In the emulator, 50% of the updates show motion without this and 100% with it. An untimed second request lands on an identical pair again when the Python loop takes between about 6 and 23 ms (emulator, tested at 9 and 21 ms).
+
+`test_board_code.py` holds 22 tests of this code against the emulator: `python -m pytest test_board_code.py`.
+
+**Not verified: none of this has run on a board.** On the laptop the viewer reaches about 20 updates per second with drawing and 59 without, but that is the emulator on a PC and says nothing about the board's processor. Section 4 of `Live_Demo.ipynb` measures the real snapshot rate (item H10 of `MEETING_PREP.md`). The HDMI output mode uses `hdmi_out.writeframe`, which has not been tried with this design.
+
+## Software speed (24 Dec)
+
+`bench.py` now times the hardware rules by default. One update = one 1280×720 frame in, the 880 result words of one snapshot out. Reading the frame from the video DMA and drawing are not included.
+
+| Platform | Implementation | Time per update | Updates per second |
+|---|---|---|---|
+| Laptop (Intel Core Ultra 9 185H, Windows, Python 3.13, NumPy 2.3) | NumPy model, `--impl numpy` | 19.7 ms | 51 |
+| Same laptop, gcc 6.2 `-O3 -march=native`, one thread | C, `--impl c` | 2.09 ms | 479 |
+| Same laptop, WSL, gcc 13.3 `-O3 -march=native`, one thread | C, `--impl c` | 1.8 ms | 551 |
+| PYNQ-Z2 processor (Cortex-A9) | NumPy and C | **not measured** | needs the board |
+| FPGA block | hardware | one map per frame, complete 64.6% into the frame (C simulation) | up to 60 |
+
+- `c_ref/block_match.c` is plain C without library calls or SIMD intrinsics. `python c_flow.py` builds it and compares it with `flow_hls`: equal words, best and second-best sums on 211,200 blocks, for search radii 0 to 3, on Windows and on Linux (x86-64).
+- It has not been compiled for ARM: there is no cross compiler on this PC. On the board, `bench.py --impl c` first compares the C result with the NumPy model on the given frames and stops if they differ.
+- On the board: `python3 bench.py --synthetic --impl c --rgba --label "PYNQ-Z2" --csv speed.csv`, and the same with `--impl numpy` (needs `gcc` on the board for the C version).
+- `--rules ref` times the original software rules with the colour overlay as before (54 ms per update on this laptop).
+- PC numbers of this section: `results/speed_pc.csv`.
+
 ## Files
 
 | File | What it does |
@@ -141,14 +237,20 @@ Findings:
 | `view.py` | Colour overlay on a folder of frames (`--rules hls` or `ref`); threshold sweep; histograms |
 | `eval.py` | Accuracy on the synthetic tests (`--rules`) |
 | `eval_middlebury.py` | Endpoint error on the Middlebury flow data set (ground truth) (`--rules`) |
-| `bench.py` | Software speed with per-stage timing; same script for PC and PYNQ ARM |
+| `bench.py` | Software speed with per-stage timing; same script for PC and PYNQ ARM. `--rules hls` (default) or `ref`, `--impl numpy` or `c` |
+| `c_ref/block_match.c`, `c_flow.py` | The hardware rules in plain C and its ctypes loader with a self-check against `flow_hls` |
 | `param_sweep.py` | Downsample 4 or 8 × radius 2, 3, 4 |
 | `compare_hls.py` | Pixel comparison of streamulator output pictures. **Not useful for the current HLS block**, which does not change the picture; use `hls_check/` |
-| `hls_check/` | Runs `block_matching()` in C simulation on PNG frames, dumps every snapshot, compares the vectors with `rules="hls"`; optional config word for non-default settings |
+| `hls_check/` | Runs `block_matching()` in C simulation on PNG frames, dumps every snapshot, compares the vectors with `rules="hls"`; optional config word for non-default settings. Also `trace_tb.cpp` + `compare_trace.py`: register behaviour over time, compared with `sim_matcher.py` |
 | `threshold_study.py` | Hardware rules: change one threshold at a time, count right and wrong vectors |
 | `demo_arrows.py` | PC demo of what the board will show: hardware rules, arrows drawn on a 720p video |
 | `experiments_performance.py` | Hardware rules with one design change at a time (pixel bits, search range, pyramid, averaging, finer blocks): accuracy and rough hardware cost |
-| `check_real_video.py` | Real video without ground truth: compare with OpenCV Farneback flow |
+| `check_real_video.py` | Real video without ground truth: compare with OpenCV Farneback flow; `--filters` adds the display filters |
+| `flow_filters.py` | Display filters on a snapshot: rim, neighbours, temporal; `DisplayFilter` combines them (board and PC) |
+| `postfilter_study.py`, `filter_picture.py` | Effect of the display filters on the test data; before/after picture of one frame pair |
+| `sim_matcher.py` | Emulator of the block's registers and snapshot RAM, with stand-ins for `hdmi_in` / `hdmi_out` (PC) |
+| `live_view.py`, `Live_Demo.ipynb` | Continuous view: snapshot, filters, arrows over the video, timing statistics (board and PC) |
+| `test_board_code.py` | Tests of `live_view.py`, `flow_filters.py` and the emulator (pytest) |
 | `experiments.py`, `experiments_filters.py` | Trials of optional improvements (not agreed) |
 | `RULES_TO_AGREE.md` | Every rule shared by software and hardware, and what needs a decision |
 | `change_proposal.md` | Two optional changes with data: block-mean removal, rim rejection |

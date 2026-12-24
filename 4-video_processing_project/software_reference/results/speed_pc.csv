@@ -1,0 +1,5 @@
+label,rules,impl,pairs,updates_per_s,ms_per_update,stages
+laptop Windows,hls,numpy,30,50.799,19.6855,small=1.7579 match=17.0995 conf=0.7381
+laptop Windows gcc 6.2,hls,c,30,478.803,2.0885,small=0.1799 match=1.9052 conf=0.0000
+laptop Windows gcc 6.2 RGBA,hls,c,30,468.331,2.1352,small=0.1960 match=1.9360 conf=0.0000
+laptop Windows,ref,numpy,30,18.352,54.4892,gray=15.0427 down=5.2880 match=14.9984 conf=1.1152 render=18.0290

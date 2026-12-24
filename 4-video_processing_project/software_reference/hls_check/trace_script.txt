@@ -1,0 +1,93 @@
+# Register script for trace_tb.cpp and compare_trace.py. See trace_tb.cpp for the format.
+# Covers: first request, timing of the vector/ID/completion writes, holding a result,
+# cancel, replacing a request, custom settings, reset, run off/on, a request written mid-frame.
+F 1 0 0   # frame 0: history is empty
+F 1 5 0   # frame 1: one earlier frame only, request 5 must wait
+F 1 5 0   # frame 2: accepted, vectors for frames 0 -> 1
+C 0
+C 1
+C 675
+C 676
+C 677
+C 678
+C 1353
+C 1354
+C 1355
+C 300000
+C 595080
+C 595081
+C 595082
+C 595083
+C 595756
+C 595757
+C 595758
+C 595759
+C 595760
+C 595761
+C 595762
+C 595763
+C 595764
+C 595765
+C 595766
+C 595767
+C 595768
+C 595769
+C 595770
+C 595771
+C 595772
+C 595773
+C 595774
+C 595775
+C 595776
+C 595777
+F 1 5 0   # frame 3: same request, result must stay
+C 400000
+F 1 6 0   # frame 4: new request, cancelled at pixel 200000
+R 200000 0
+C 199999
+C 200000
+C 200001
+C 600000
+F 1 0 0   # frame 5: no request
+F 1 7 0   # frame 6: request 7 replaced by 8 at pixel 300000
+R 300000 8
+C 299999
+C 300000
+C 600000
+F 1 8 0   # frame 7: request 8 accepted
+C 595760
+C 595761
+C 595762
+C 595773
+C 595774
+C 300000
+F 5 9 87802008   # frame 8: custom settings, radius 2
+F 1 10 87802008   # frame 9: custom bit clear, defaults again
+F 3 11 0   # frame 10: reset held
+C 300000
+F 1 11 0   # frame 11: after reset, history empty
+F 1 11 0   # frame 12: one earlier frame
+F 1 11 0   # frame 13: accepted, frames 11 -> 12
+C 595760
+C 595761
+C 595762
+C 595773
+C 595774
+F 0 12 0   # frame 14: run off
+C 300000
+F 1 12 0   # frame 15
+F 1 12 0   # frame 16
+F 1 12 0   # frame 17: accepted, frames 15 -> 16
+F 1 12 0   # frame 18: held
+F 5 13 6000010   # frame 19: radius 0, gap test off
+F 1 13 0   # frame 20: request 14 written at pixel 100000, must wait for the next frame
+R 100000 14
+C 100000
+C 700000
+F 1 14 0   # frame 21: request 14 accepted
+C 300000
+F 5 15 46004010   # frame 22: radius 1; request 16 written after completion
+R 800000 16
+C 799999
+C 800000
+F 5 16 46004010   # frame 23: request 16 accepted

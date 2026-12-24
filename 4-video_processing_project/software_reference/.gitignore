@@ -1,3 +1,6 @@
 data/
 __pycache__/
 *.pyc
+c_ref/*.dll
+c_ref/*.so
+c_ref/*.dylib

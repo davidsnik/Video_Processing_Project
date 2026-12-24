@@ -20,6 +20,7 @@ import numpy as np
 
 from eval_middlebury import block_truth, read_flo, to_720p
 from gen_test import crop, imread_rgb, load_big
+from flow_filters import neighbour_ok        # N filter: at least 3 of 8 neighbours within 1
 from of_ref import box_down, block_flow, confident, texture, to_gray
 
 #            name        A      B      T      N
@@ -35,20 +36,6 @@ N_MIN = 3
 
 def small(rgb):
     return box_down(to_gray(rgb))
-
-
-def neighbour_ok(u, v):
-    u, v = u.astype(np.int32), v.astype(np.int32)
-    pu = np.pad(u, 1, constant_values=99)
-    pv = np.pad(v, 1, constant_values=99)
-    h, w = u.shape
-    n = np.zeros(u.shape, np.int32)
-    for dy in (-1, 0, 1):
-        for dx in (-1, 0, 1):
-            if dy or dx:
-                n += ((np.abs(pu[1 + dy:1 + dy + h, 1 + dx:1 + dx + w] - u) <= 1)
-                      & (np.abs(pv[1 + dy:1 + dy + h, 1 + dx:1 + dx + w] - v) <= 1))
-    return n >= N_MIN
 
 
 def run(seq):
@@ -70,7 +57,7 @@ def run(seq):
                 pu, pv = raw[a][i - 1][0], raw[a][i - 1][1]
                 shown &= (np.abs(u.astype(np.int32) - pu) <= 1) & (np.abs(v.astype(np.int32) - pv) <= 1)
             if n:
-                shown &= neighbour_ok(u, v)
+                shown &= neighbour_ok(u, v, N_MIN)
             res.append((u, v, shown))
         out[name] = res
     return out

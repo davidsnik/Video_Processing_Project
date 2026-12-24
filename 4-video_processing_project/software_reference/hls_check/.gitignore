@@ -5,3 +5,5 @@ block_matching.h
 frames.lst
 hls_vectors.txt
 *.log
+trace_prj/
+hls_trace.txt

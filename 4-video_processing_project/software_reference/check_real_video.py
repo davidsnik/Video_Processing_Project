@@ -12,12 +12,15 @@ Per trusted block, Farneback's median flow over the 32x32 block is converted to 
   trusted    share of blocks the hardware rules trust
   agree      share of trusted blocks within 1 unit of Farneback
   moving_agree   the same, only for trusted non-zero vectors (the arrows a viewer sees)
+With --filters, three more lines give the arrows that remain after the display filters of
+flow_filters.py (rim, neighbours, both) and how many of those agree with Farneback.
 """
 import argparse
 
 import cv2
 import numpy as np
 
+from flow_filters import neighbour_ok, rim_ok
 from of_ref import analyse, prepare
 
 
@@ -32,7 +35,9 @@ def main():
     ap.add_argument("--start", type=int, default=60)
     ap.add_argument("--frames", type=int, default=120)
     ap.add_argument("--every", type=int, default=4, help="check every N-th frame pair (Farneback is slow)")
+    ap.add_argument("--filters", action="store_true", help="also report the arrows left by the display filters")
     a = ap.parse_args()
+    kept = {"rim": [0, 0], "neighbours": [0, 0], "rim + neighbours": [0, 0]}
     cap = cv2.VideoCapture(a.video)
     cap.set(cv2.CAP_PROP_POS_FRAMES, a.start)
     prev_bgr = prev_small = None
@@ -55,11 +60,21 @@ def main():
             n_agree += int((trusted & close).sum())
             n_moving += int(mv.sum())
             n_moving_agree += int((mv & close).sum())
+            rim, nb = rim_ok(u, v), neighbour_ok(u, v)
+            for name, keep in (("rim", rim), ("neighbours", nb), ("rim + neighbours", rim & nb)):
+                kept[name][0] += int((mv & keep).sum())
+                kept[name][1] += int((mv & keep & close).sum())
         prev_bgr, prev_small = bgr, small
     pct = lambda x, y: 100.0 * x / y if y else float("nan")
     print("%-24s trusted %5.1f%%  agree %5.1f%%  arrows %5.1f%% of blocks, arrows agree %5.1f%%"
           % (a.video.replace("\\", "/").split("/")[-1], pct(n_trusted, n_blocks), pct(n_agree, n_trusted),
              pct(n_moving, n_blocks), pct(n_moving_agree, n_moving)))
+    if a.filters:
+        for name in ("rim", "neighbours", "rim + neighbours"):
+            shown, agree = kept[name]
+            print("    filter %-17s arrows %5.1f%% of blocks, arrows agree %5.1f%%  (arrows removed: %d, "
+                  "of which %d agreed)" % (name + ":", pct(shown, n_blocks), pct(agree, shown), n_moving - shown,
+                                           n_moving_agree - agree))
 
 
 if __name__ == "__main__":

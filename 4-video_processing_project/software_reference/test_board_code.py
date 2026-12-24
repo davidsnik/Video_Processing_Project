@@ -1,0 +1,228 @@
+"""Tests of the code that will run on the board, using the emulator instead of the hardware.
+
+  python -m pytest test_board_code.py -q
+
+They use the emulator's manual clock, so they do not depend on the speed of the PC.
+That the emulator itself behaves like the HLS code is checked separately in C simulation
+(hls_check/compare_trace.py, results/sim_matcher_trace_417b049.txt).
+"""
+import numpy as np
+import pytest
+
+import live_view as lv
+from flow_filters import DisplayFilter, moving, neighbour_ok, rim_ok, temporal_ok
+from of_ref import flow_hls, pack_settings
+from sim_matcher import (COMPLETED_OFFSET, CONTROL_OFFSET, CONTROL_RESET, CONTROL_RUN, REQUEST_OFFSET,
+                         SNAPSHOT_OFFSET, FrameSource, SimMatcher, SimOverlay)
+
+
+@pytest.fixture(scope="module")
+def scene():
+    return FrameSource.synthetic(keep="jpeg")
+
+
+def manual(scene, repeat=1):
+    overlay = SimOverlay(scene, clock="manual", repeat=repeat)
+    matcher = overlay.video.block_matching_0
+    reader = lv.MotionReader(matcher, now=matcher.now, sleep=matcher.sleep)
+    return overlay, matcher, reader
+
+
+def test_first_result_needs_two_frames_and_names_them(scene):
+    _, m, _ = manual(scene)
+    m.write(CONTROL_OFFSET, CONTROL_RUN)
+    m.write(REQUEST_OFFSET, 5)
+    m.goto(2, 0)
+    assert m.read(COMPLETED_OFFSET) == 0                    # frames 0 and 1 only fill the history
+    m.goto(2, 500000)
+    assert m.read(COMPLETED_OFFSET) == 0                    # still being written
+    m.goto(3, 0)
+    assert m.read(COMPLETED_OFFSET) == 5
+    base = SNAPSHOT_OFFSET // 4
+    assert (int(m.mmio.array[base]), int(m.mmio.array[base + 1])) == (0, 1)
+
+
+def test_reader_returns_the_model_vectors(scene):
+    _, m, reader = manual(scene)
+    lv.start_matching(m)
+    older, newer, dx, dy, trusted = reader.read()
+    u, v, conf, _, _ = flow_hls(scene.small(older), scene.small(newer))
+    assert newer == older + 1
+    assert (dx == u).all() and (dy == v).all() and (trusted == conf).all()
+    big, little = FrameSource.expected_motion(older)
+    inside_big = np.zeros((22, 40), bool)
+    (bx, by), _ = FrameSource._synthetic_positions(older)
+    inside_big[by // 32 + 1:(by + 256) // 32 - 1, bx // 32 + 1:(bx + 256) // 32 - 1] = True
+    assert (dx[inside_big] == big[0]).all() and (dy[inside_big] == big[1]).all()
+    assert trusted[inside_big].mean() > 0.9                 # a few blocks have too little contrast
+
+
+def test_settings_reach_the_matcher(scene):
+    _, m, reader = manual(scene)
+    lv.start_matching(m)
+    lv.configure(m, min_contrast=8, min_gap=32, max_mean_sad=30, radius=1)
+    older, newer, dx, dy, trusted = reader.read()
+    u, v, conf, _, _ = flow_hls(scene.small(older), scene.small(newer), 8, 32, 30, 1)
+    assert (dx == u).all() and (dy == v).all() and (trusted == conf).all()
+    assert np.abs(dx).max() <= 1 and np.abs(dy).max() <= 1
+    lv.use_defaults(m)
+    older, newer, dx, dy, trusted = reader.read()
+    u, v, conf, _, _ = flow_hls(scene.small(older), scene.small(newer))
+    assert (dx == u).all() and (dy == v).all() and (trusted == conf).all()
+
+
+def test_reset_empties_the_history(scene):
+    _, m, reader = manual(scene)
+    lv.start_matching(m)
+    first = reader.read()
+    m.write(CONTROL_OFFSET, CONTROL_RUN | CONTROL_RESET)
+    m.advance(2.0)
+    reset_frame = m.frame
+    lv.start_matching(m)
+    older, newer = reader.read()[:2]
+    assert older > first[0] and older >= reset_frame        # only frames after the reset are compared
+
+
+def test_reader_times_out_and_cancels(scene):
+    _, m, _ = manual(scene)                                 # run bit never set: no result can come
+    reader = lv.MotionReader(m, timeout=0.05, now=m.now, sleep=m.sleep)
+    with pytest.raises(TimeoutError):
+        reader.read()
+    assert m.read(REQUEST_OFFSET) == 0
+
+
+def test_filters():
+    dx = np.zeros((22, 40), np.int8)
+    dy = np.zeros((22, 40), np.int8)
+    dx[5:10, 5:10] = 2                                      # a moving patch
+    dx[15, 30] = 3                                          # a single vector on the rim
+    dy[18, 3] = -2                                          # a single vector nobody agrees with
+    assert not rim_ok(dx, dy)[15, 30] and rim_ok(dx, dy)[7, 7]
+    assert rim_ok(dx, dy, radius=0).all()
+    ok = neighbour_ok(dx, dy)
+    assert ok[7, 7] and not ok[15, 30] and not ok[18, 3] and ok[0, 0]
+    assert temporal_ok(dx, dy, dx.astype(np.int32), dy.astype(np.int32)).all()
+    assert not temporal_ok(dx, dy, dx.astype(np.int32) + 2, dy.astype(np.int32)).any()
+    trusted = np.ones((22, 40), bool)
+    shown = DisplayFilter()(dx, dy, trusted)
+    assert shown[7, 7] and not shown[15, 30] and not shown[18, 3]
+    assert moving(dx, dy, shown).sum() == 25
+
+
+@pytest.mark.parametrize("use_cv2", [True, False])
+@pytest.mark.parametrize("channels", [3, 4])
+def test_draw_motion_marks_only_shown_blocks(use_cv2, channels):
+    if use_cv2 and lv.cv2 is None:
+        pytest.skip("OpenCV not installed")
+    dx = np.zeros((22, 40), np.int8)
+    dy = np.zeros((22, 40), np.int8)
+    shown = np.zeros((22, 40), bool)
+    dx[4, 6], shown[4, 6] = 2, True                         # arrow to the right
+    shown[10, 20] = True                                    # dot
+    for size in ((720, 1280), (360, 640)):
+        img = np.zeros(size + (channels,), np.uint8)
+        lv.draw_motion(img, dx, dy, shown, use_cv2=use_cv2)
+        s = size[0] / 720.0
+        touched = np.nonzero(img[:, :, :3].any(axis=2))
+        cy, cx = (4 + 0.5) * 32 * s, (6 + 0.5) * 32 * s
+        arrow = (np.abs(touched[0] - cy) < 16 * s) & (touched[1] > cx - 8 * s) & (touched[1] < cx + 48 * s)
+        dot = (np.abs(touched[0] - 10.5 * 32 * s) < 6 * s) & (np.abs(touched[1] - 20.5 * 32 * s) < 6 * s)
+        assert arrow.any() and dot.any() and (arrow | dot).all()
+        tip_x = touched[1][arrow].max()
+        assert abs(tip_x - (cx + 4.0 * 4 * 2 * s)) <= 3     # length = gain 4 x 4 pixels x 2 units
+
+
+def test_live_loop_with_pictures(scene):
+    overlay, m, reader = manual(scene)
+    lv.start_matching(m)
+    shown = []
+
+    class Keep:
+        def show(self, rgb):
+            shown.append(rgb.copy())
+
+        def close(self):
+            pass
+    stats = lv.run_live(m, overlay.video.hdmi_in, seconds=600, max_updates=6, display=Keep(), width=640,
+                        reader=reader, quiet=True)
+    assert stats["updates"] == 6 and len(shown) == 6 and shown[0].shape == (360, 640, 3)
+    assert stats["updates_with_motion"] == 1.0 and stats["extra_snapshots"] == 0
+    yellow = (shown[-1][:, :, 0] > 200) & (shown[-1][:, :, 1] > 200) & (shown[-1][:, :, 2] < 80)
+    assert yellow.sum() > 200                               # arrows were drawn
+    assert m.read(REQUEST_OFFSET) == 0                      # the loop cancels its request
+
+
+def test_background_frame_is_one_of_the_two_compared_frames(scene):
+    overlay, m, reader = manual(scene)
+    hdmi_in = overlay.video.hdmi_in
+    lv.start_matching(m)
+    for _ in range(5):
+        older, newer = reader.read()[:2]
+        hdmi_in.readframe()
+        assert hdmi_in.last_index in (older, newer)
+        m.advance(3.3)                                      # the rest of a slow loop
+
+
+def test_live_loop_on_the_monitor(scene):
+    overlay, m, reader = manual(scene)
+    hdmi_in, hdmi_out = overlay.video.hdmi_in, overlay.video.hdmi_out
+    hdmi_in.tie(hdmi_out)
+    lv.start_matching(m)
+    stats = lv.run_live(m, hdmi_in, hdmi_out, seconds=600, max_updates=4, display="hdmi", reader=reader, quiet=True)
+    assert stats["updates"] == 4 and hdmi_out.frames_written == 4
+    assert hdmi_out.last_frame.shape == (720, 1280, 4)
+    assert hdmi_out.tied                                    # the direct connection is restored
+
+
+def test_repeated_frames_of_a_30_fps_source(scene):
+    _, m, reader = manual(scene, repeat=2)
+    lv.start_matching(m)
+    plain = lv.run_live(m, seconds=600, max_updates=20, display="none", retry_static=False, reader=reader, quiet=True)
+    assert 0.4 <= plain["updates_with_motion"] <= 0.6       # every second pair of frames is identical
+    retry = lv.run_live(m, seconds=600, max_updates=20, display="none", retry_static=True, reader=reader, quiet=True)
+    assert retry["updates_with_motion"] == 1.0 and retry["extra_snapshots"] > 0
+
+
+@pytest.mark.parametrize("loop_ms", [1.0, 4.0, 9.0, 21.0, 35.0])
+def test_repeated_frames_whatever_the_loop_speed(scene, loop_ms):
+    # after a snapshot of two identical frames, the next one must show the other kind of pair
+    _, m, reader = manual(scene, repeat=2)
+    lv.start_matching(m)
+    for _ in range(12):
+        older = reader.read()[0]
+        m.sleep(loop_ms / 1000.0)                           # Python work between snapshot and next request
+        if older % 2 == 0:                                  # frames 2n and 2n+1 show the same picture
+            reader.wait_for_other_pairs(60.0)
+            assert reader.read()[0] % 2 == 1
+            m.sleep(loop_ms / 1000.0)
+
+
+def test_long_pause_is_skipped_quickly(scene):
+    _, m, reader = manual(scene)
+    lv.start_matching(m)
+    reader.read()
+    before = m.maps_computed
+    m.advance(100000.0)                                     # almost half an hour of video
+    assert m.maps_computed == before                        # nothing is computed while nobody asks
+    older, newer = reader.read()[:2]
+    assert older >= 100000 and newer == older + 1
+
+
+def test_notebook_display_runs(capsys):
+    pytest.importorskip("IPython")
+    screen = lv.NotebookDisplay()
+    screen.show(np.zeros((90, 160, 3), np.uint8))
+    screen.show(np.full((90, 160, 3), 200, np.uint8))
+    screen.close()
+
+
+def test_c_version_equals_the_model():
+    import os
+    import c_flow
+    if not os.path.exists(c_flow.library_path()) and c_flow.find_compiler() is None:
+        pytest.skip("no C compiler (set the environment variable CC)")
+    assert c_flow.self_check(c_flow.CFlow(), pairs=12) == 12 * 6 * 880
+
+
+def test_pack_settings_is_the_register_layout():
+    assert pack_settings() == 16 | (64 << 8) | (24 << 22) | (3 << 30)

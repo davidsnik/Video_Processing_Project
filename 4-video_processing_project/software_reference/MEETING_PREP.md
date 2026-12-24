@@ -19,6 +19,17 @@ The rest of this document is the 18 Dec version and is kept as written. Status o
 
 Software side: `of_ref.py` and `hls_check/` follow the new interface; the new code matches the model in C simulation in 5 settings (README, "Re-check after the settings register was added").
 
+### Update 24 Dec: software side
+
+| Item | Status |
+|---|---|
+| Decision B (rim switch) | Available without a hardware change: a display filter in Python (`flow_filters.py`), switchable, on by default in the live view. Measured in README, "Display filters in Python": too-fast test wrong 19.4% → 0.4%, but right vectors of exactly 3 units are hidden too. A hardware switch is no longer needed for the demo |
+| Decision D (demo form) | A continuous view exists: `live_view.py` and `Live_Demo.ipynb` draw arrows over the video, in the notebook or on the HDMI output. Tested with the register emulator only |
+| H10 result rate | The measurement is ready (`Live_Demo.ipynb`, section 4). Needs a board |
+| H11 which frames a snapshot describes | Confirmed again in C simulation with a register script (README, "Register emulator and live view"). On-board check still open |
+| Software baseline for the speed comparison | `bench.py` times the hardware rules in NumPy and in C. PC numbers in the README; the board's processor is not measured yet |
+| New tool | `sim_matcher.py` emulates the block's registers and snapshot RAM on a PC (equal to the C simulation at 86 checkpoints), so notebook code can be tested without a board |
+
 ## 1. Where we stand
 
 | Item | Status |

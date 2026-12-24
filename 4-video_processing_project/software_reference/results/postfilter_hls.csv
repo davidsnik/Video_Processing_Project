@@ -1,0 +1,9 @@
+pairs,filter,middlebury_good,middlebury_wrong,middlebury_pairs,shift_basic_good,shift_basic_wrong,shift_basic_pairs,brightness_good,brightness_wrong,brightness_pairs,too_fast_good,too_fast_wrong,too_fast_pairs
+all pairs,none,37.97,4.80,8,69.91,0.00,6,8.62,10.66,6,0.00,19.36,6
+all pairs,B,34.75,1.36,8,34.87,0.00,6,8.62,1.97,6,0.00,0.39,6
+all pairs,N,37.77,3.94,8,69.91,0.00,6,8.62,6.97,6,0.00,18.71,6
+all pairs,B+N,34.60,1.12,8,34.87,0.00,6,8.62,1.38,6,0.00,0.22,6
+pairs with an earlier pair,none,41.64,5.72,6,69.84,0.00,5,8.71,10.63,5,0.00,19.21,5
+pairs with an earlier pair,B+N,38.49,1.33,6,27.79,0.00,5,8.71,1.37,5,0.00,0.24,5
+pairs with an earlier pair,T,41.00,4.21,6,0.00,0.00,5,8.55,0.00,5,0.00,14.42,5
+pairs with an earlier pair,B+N+T,38.03,0.96,6,0.00,0.00,5,8.55,0.00,5,0.00,0.18,5

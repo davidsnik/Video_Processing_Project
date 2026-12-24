@@ -1,0 +1,16 @@
+street_cars_50fps.mp4    trusted  41.7%  agree  99.1%  arrows   0.4% of blocks, arrows agree  87.4%
+    filter rim:              arrows   0.4% of blocks, arrows agree  88.8%  (arrows removed: 5, of which 3 agreed)
+    filter neighbours:       arrows   0.3% of blocks, arrows agree  86.5%  (arrows removed: 14, of which 13 agreed)
+    filter rim + neighbours: arrows   0.3% of blocks, arrows agree  87.4%  (arrows removed: 16, of which 14 agreed)
+intersection_60fps.mp4   trusted  62.7%  agree  88.5%  arrows  14.1% of blocks, arrows agree  49.0%
+    filter rim:              arrows   7.5% of blocks, arrows agree  88.3%  (arrows removed: 1694, of which 77 agreed)
+    filter neighbours:       arrows  10.4% of blocks, arrows agree  66.1%  (arrows removed: 964, of which 19 agreed)
+    filter rim + neighbours: arrows   7.2% of blocks, arrows agree  90.8%  (arrows removed: 1765, of which 94 agreed)
+crosswalk_60fps.mp4      trusted  77.2%  agree  97.8%  arrows  48.7% of blocks, arrows agree  97.7%
+    filter rim:              arrows  48.5% of blocks, arrows agree  98.1%  (arrows removed: 54, of which 3 agreed)
+    filter neighbours:       arrows  48.2% of blocks, arrows agree  98.6%  (arrows removed: 145, of which 32 agreed)
+    filter rim + neighbours: arrows  48.2% of blocks, arrows agree  98.6%  (arrows removed: 146, of which 32 agreed)
+walking_60fps.mp4        trusted  30.4%  agree  84.9%  arrows  25.0% of blocks, arrows agree  83.8%
+    filter rim:              arrows  15.0% of blocks, arrows agree  95.5%  (arrows removed: 2544, of which 1680 agreed)
+    filter neighbours:       arrows  24.2% of blocks, arrows agree  85.4%  (arrows removed: 196, of which 63 agreed)
+    filter rim + neighbours: arrows  14.8% of blocks, arrows agree  96.2%  (arrows removed: 2615, of which 1724 agreed)
