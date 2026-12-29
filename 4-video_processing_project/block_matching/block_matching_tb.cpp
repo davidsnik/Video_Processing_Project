@@ -20,12 +20,27 @@ struct ReferenceMatch {
     bool confident = false;
 };
 
+struct ReferenceSettings {
+    int min_contrast = DEFAULT_MIN_CONTRAST;
+    int min_sad_gap = DEFAULT_MIN_SAD_GAP;
+    int max_mean_sad = DEFAULT_MAX_MEAN_SAD;
+    int radius = SEARCH_RADIUS;
+};
+
+// Pack the software fields here, independently of the hardware's unpacking code
+static uint32_t pack_settings(const ReferenceSettings &settings)
+{
+    return uint32_t(settings.min_contrast) | (uint32_t(settings.min_sad_gap) << 8) |
+           (uint32_t(settings.max_mean_sad) << 22) | (uint32_t(settings.radius) << 30);
+}
+
 // This is the simplest version of the algorithm, use it as a guide to the hardware code
 // Take the block starting at (origin_x, origin_y) in the older image and find it in the newer one
 // Try nearby positions, add up the pixel differences, and keep the shift with the lowest total
 // Positive dx means right and positive dy means down, measured in the smaller grayscale image
 static ReferenceMatch match_block_reference(const GrayFrame &older_frame, const GrayFrame &newer_frame,
-                                            int origin_x, int origin_y)
+                                            int origin_x, int origin_y,
+                                            const ReferenceSettings &settings = {})
 {
     ReferenceMatch match;
     int darkest = 255;
@@ -40,8 +55,8 @@ static ReferenceMatch match_block_reference(const GrayFrame &older_frame, const 
 
     // Try rows of candidate positions from top to bottom, going left to right within each row
     // If two candidates have the same score, keep the first one
-    for (int dy = -SEARCH_RADIUS; dy <= SEARCH_RADIUS; ++dy) {
-        for (int dx = -SEARCH_RADIUS; dx <= SEARCH_RADIUS; ++dx) {
+    for (int dy = -settings.radius; dy <= settings.radius; ++dy) {
+        for (int dx = -settings.radius; dx <= settings.radius; ++dx) {
             int candidate_x = origin_x + dx;
             int candidate_y = origin_y + dy;
             if (candidate_x < 0 || candidate_y < 0 ||
@@ -70,22 +85,26 @@ static ReferenceMatch match_block_reference(const GrayFrame &older_frame, const 
         }
     }
 
-    bool enough_contrast = brightest - darkest >= MIN_CONTRAST;
-    bool distinct_match = match.second_sad - match.best_sad >= MIN_SAD_GAP;
-    bool close_match = match.best_sad <= BLOCK_SIZE * BLOCK_SIZE * MAX_MEAN_SAD;
+    bool enough_contrast = brightest - darkest >= settings.min_contrast;
+    bool has_runner_up = match.second_sad != std::numeric_limits<int>::max();
+    // Radius zero has no alternative match, so only a disabled gap check can pass
+    bool distinct_match = settings.min_sad_gap == 0 ||
+                          (has_runner_up && match.second_sad - match.best_sad >= settings.min_sad_gap);
+    bool close_match = match.best_sad <= BLOCK_SIZE * BLOCK_SIZE * settings.max_mean_sad;
     match.confident = enough_contrast && distinct_match && close_match;
     return match;
 }
 
 using ReferenceMap = std::array<ReferenceMatch, BLOCK_COUNT>;
 
-static ReferenceMap match_frame_reference(const GrayFrame &older_frame, const GrayFrame &newer_frame)
+static ReferenceMap match_frame_reference(const GrayFrame &older_frame, const GrayFrame &newer_frame,
+                                         const ReferenceSettings &settings = {})
 {
     ReferenceMap map;
     for (int block_y = 0; block_y < BLOCK_ROWS; ++block_y) {
         for (int block_x = 0; block_x < BLOCK_COLS; ++block_x) {
             map[block_y * BLOCK_COLS + block_x] = match_block_reference(
-                older_frame, newer_frame, block_x * BLOCK_SIZE, block_y * BLOCK_SIZE);
+                older_frame, newer_frame, block_x * BLOCK_SIZE, block_y * BLOCK_SIZE, settings);
         }
     }
     return map;
@@ -131,11 +150,12 @@ struct TestIO {
     uint32_t next_frame_id = 0;
 };
 
-static void transfer(TestIO &io, pixel_t input, uint32_t control, uint32_t request_id, int x, int y)
+static void transfer(TestIO &io, pixel_t input, uint32_t control, uint32_t request_id, int x, int y,
+                     uint32_t config_word = 0)
 {
     if (input.user) ++io.next_frame_id;
     io.src.write(input);
-    block_matching(io.src, io.dst, control, request_id, io.completed_id, io.snapshot.data());
+    block_matching(io.src, io.dst, control, request_id, io.completed_id, io.snapshot.data(), config_word);
     check(!io.dst.empty(), "missing output", io.next_frame_id - 1, x, y);
     pixel_t output = io.dst.read();
     check(io.src.empty() && io.dst.empty(), "stream count", io.next_frame_id - 1, x, y);
@@ -166,7 +186,7 @@ static uint32_t video_pixel(const GrayFrame &frame, int x, int y)
 // Once results are ready, read one saved word per pixel to imitate Python reading slowly
 // Check that the saved results stay unchanged while more video arrives
 static int feed_video(TestIO &io, const GrayFrame &frame, uint32_t control, uint32_t request_id,
-                      int begin = 0, int end = FRAME_WIDTH * FRAME_HEIGHT)
+                      int begin = 0, int end = FRAME_WIDTH * FRAME_HEIGHT, uint32_t config_word = 0)
 {
     bool holding = request_id != 0 && io.completed_id == request_id;
     auto frozen = io.snapshot;
@@ -174,7 +194,8 @@ static int feed_video(TestIO &io, const GrayFrame &frame, uint32_t control, uint
     for (int index = begin; index < end; ++index) {
         int x = index % FRAME_WIDTH;
         int y = index / FRAME_WIDTH;
-        transfer(io, make_pixel(video_pixel(frame, x, y), x, y, FRAME_WIDTH), control, request_id, x, y);
+        transfer(io, make_pixel(video_pixel(frame, x, y), x, y, FRAME_WIDTH),
+                 control, request_id, x, y, config_word);
         if (request_id != 0 && io.completed_id == request_id && !holding) {
             first_ready = index;
             frozen = io.snapshot;
@@ -396,6 +417,135 @@ static void test_reference_cases(TestIO &io, const GrayFrame &older_frame, const
     std::cout << "PASS: all 49 shifts, corners, ties, thresholds, stationary confidence and RGB sampling\n";
 }
 
+static void test_runtime_settings(TestIO &io, const GrayFrame &older_frame, const GrayFrame &newer_frame)
+{
+    // Reuse the threshold examples at x=208 and move each threshold across its known score
+    check(match_block_reference(older_frame, newer_frame, 208, 8, {15, 64, 24, 3}).confident,
+          "lower contrast threshold should accept contrast 15", -2, 208, 8);
+    check(!match_block_reference(older_frame, newer_frame, 208, 32, {17, 64, 24, 3}).confident,
+          "higher contrast threshold should reject contrast 16", -2, 208, 32);
+    check(match_block_reference(older_frame, newer_frame, 208, 104, {16, 63, 24, 3}).confident,
+          "lower gap threshold should accept gap 63", -2, 208, 104);
+    check(!match_block_reference(older_frame, newer_frame, 208, 80, {16, 65, 24, 3}).confident,
+          "higher gap threshold should reject gap 64", -2, 208, 80);
+    check(!match_block_reference(older_frame, newer_frame, 208, 128, {16, 64, 23, 3}).confident,
+          "lower error limit should reject mean error 24", -2, 208, 128);
+    check(match_block_reference(older_frame, newer_frame, 208, 152, {16, 64, 25, 3}).confident,
+          "higher error limit should accept mean error 25", -2, 208, 152);
+
+    struct SettingsCase {
+        const char *name;
+        ReferenceSettings settings;
+        bool custom;
+    };
+    // Settings are contrast, SAD gap, mean SAD, radius, in that order
+    // Alternate the frame direction so every incoming frame can test a different configuration
+    // Keep the threshold cases on even entries, where the reference examples move forwards
+    const SettingsCase cases[] = {
+        {"legacy defaults ignore the configuration register", {255, 16383, 255, 3}, false},
+        {"radius 2", {16, 64, 24, 2}, true},
+        {"explicit defaults", {}, true},
+        {"radius 1", {16, 64, 24, 1}, true},
+        {"contrast 15", {15, 64, 24, 3}, true},
+        {"radius 0 with uniqueness required", {16, 64, 24, 0}, true},
+        {"contrast 17", {17, 64, 24, 3}, true},
+        {"radius 0 with uniqueness disabled", {16, 0, 24, 0}, true},
+        {"SAD gap 63", {16, 63, 24, 3}, true},
+        {"all fields zero", {0, 0, 0, 0}, true},
+        {"SAD gap 65", {16, 65, 24, 3}, true},
+        {"all fields at their maximum", {255, 16383, 255, 3}, true},
+        {"mean SAD 23", {16, 64, 23, 3}, true},
+        {"all quality checks relaxed", {0, 0, 255, 3}, true},
+        {"mean SAD 25", {16, 64, 25, 3}, true},
+        {"maximum SAD gap", {0, 16383, 255, 3}, true},
+        {"maximum contrast", {255, 0, 255, 3}, true},
+    };
+    check(pack_settings({}) == DEFAULT_CONFIG_WORD, "default configuration encoding", -2, 0, 0);
+    check(pack_settings({255, 16383, 255, 3}) == 0xFFFFFFFFu, "maximum configuration encoding", -2, 0, 0);
+
+    reset_history(io);
+    feed_video(io, older_frame, CONTROL_RUN, 0);
+    feed_video(io, newer_frame, CONTROL_RUN, 0);
+    std::array<uint32_t, BLOCK_COUNT> legacy_vectors;
+    int default_ready_at = -1;
+    int case_index = 0;
+    const int frame_pixels = FRAME_WIDTH * FRAME_HEIGHT;
+    for (const SettingsCase &test : cases) {
+        const GrayFrame &pair_older = case_index % 2 == 0 ? older_frame : newer_frame;
+        const GrayFrame &pair_newer = case_index % 2 == 0 ? newer_frame : older_frame;
+        ReferenceSettings expected_settings = test.custom ? test.settings : ReferenceSettings{};
+        ReferenceMap expected = match_frame_reference(pair_older, pair_newer, expected_settings);
+        uint32_t word = pack_settings(test.settings);
+        uint32_t control = CONTROL_RUN | (test.custom ? CONTROL_CUSTOM_CONFIG : 0u);
+        uint32_t request = 300 + case_index;
+        uint32_t older_id = io.next_frame_id - 2;
+        int ready_at = feed_video(io, pair_older, control, request, 0, frame_pixels, word);
+        check_snapshot(io, expected, request, older_id, older_id + 1);
+
+        if (case_index == 0) {
+            default_ready_at = ready_at;
+            std::copy(io.snapshot.begin() + SNAPSHOT_HEADER_WORDS, io.snapshot.end(), legacy_vectors.begin());
+        } else if (case_index == 2) {
+            check(std::equal(legacy_vectors.begin(), legacy_vectors.end(), io.snapshot.begin() + SNAPSHOT_HEADER_WORDS),
+                  "explicit defaults must preserve every vector bit", older_id, 0, 0);
+        }
+        check(ready_at > 0 && ready_at == default_ready_at,
+              "runtime settings must preserve the matching schedule", older_id, 0, 0);
+
+        std::cout << "Runtime settings passed: " << test.name << '\n';
+        ++case_index;
+    }
+}
+
+static void test_settings_boundaries(TestIO &io, const GrayFrame &older_frame, const GrayFrame &newer_frame)
+{
+    const int change_at = 20000; // Some vectors have been saved, but most are still being calculated
+    const int frame_pixels = FRAME_WIDTH * FRAME_HEIGHT;
+    const uint32_t custom = CONTROL_RUN | CONTROL_CUSTOM_CONFIG;
+    // With radius zero and every quality check disabled, all vectors are confidently stationary
+    const ReferenceSettings stationary_settings = {0, 0, 255, 0};
+    const uint32_t stationary_word = pack_settings(stationary_settings);
+    const ReferenceMap default_map = match_frame_reference(older_frame, newer_frame);
+    const ReferenceMap stationary_map = match_frame_reference(newer_frame, older_frame, stationary_settings);
+    for (const ReferenceMatch &match : stationary_map) {
+        check(match.dx == 0 && match.dy == 0 && match.confident,
+              "radius-zero fixture", -2, 0, 0);
+    }
+
+    reset_history(io);
+    feed_video(io, older_frame, CONTROL_RUN, 0);
+    feed_video(io, newer_frame, CONTROL_RUN, 0);
+
+    // Write a completely different settings word after the first part of the map is saved
+    // Every vector must still use the defaults latched at this frame's first pixel
+    uint32_t matching_id = io.next_frame_id;
+    feed_video(io, older_frame, custom, 400, 0, change_at, DEFAULT_CONFIG_WORD);
+    check(io.completed_id == 0, "settings change must happen before publication", matching_id, 0, 0);
+    feed_video(io, older_frame, custom, 400, change_at, frame_pixels, stationary_word);
+    check_snapshot(io, default_map, 400, matching_id - 2, matching_id - 1);
+
+    // The following frame uses the new settings immediately, keeping the existing frame history
+    matching_id = io.next_frame_id;
+    feed_video(io, newer_frame, custom, 401, 0, frame_pixels, stationary_word);
+    check_snapshot(io, stationary_map, 401, matching_id - 2, matching_id - 1);
+
+    // The custom-settings enable bit is also held for a whole frame
+    matching_id = io.next_frame_id;
+    feed_video(io, older_frame, CONTROL_RUN, 402, 0, change_at, stationary_word);
+    feed_video(io, older_frame, custom, 402, change_at, frame_pixels, stationary_word);
+    check_snapshot(io, default_map, 402, matching_id - 2, matching_id - 1);
+    matching_id = io.next_frame_id;
+    feed_video(io, newer_frame, custom, 403, 0, frame_pixels, stationary_word);
+    check_snapshot(io, stationary_map, 403, matching_id - 2, matching_id - 1);
+
+    auto frozen = io.snapshot;
+    feed_video(io, older_frame, custom, 403, 0, frame_pixels, DEFAULT_CONFIG_WORD);
+    feed_video(io, newer_frame, CONTROL_RUN, 403, 0, frame_pixels, 0xFFFFFFFFu);
+    check(io.completed_id == 403 && io.snapshot == frozen,
+          "settings changes must preserve a completed snapshot", io.next_frame_id - 1, 0, 0);
+    std::cout << "PASS: frame-boundary settings, continuous history and frozen results\n";
+}
+
 static void test_requests_and_recovery(TestIO &io, const GrayFrame &frame)
 {
     // Interrupt after some vectors have been saved, well before the whole map is ready
@@ -472,7 +622,10 @@ int main(int argc, char **argv)
         TestIO io;
         for (int i = 0; i < 48; ++i) {
             pixel_t pixel = make_pixel(0x123400u + i, i % 4, i / 4, 4);
-            transfer(io, pixel, 0, 0, i % 4, i / 4);
+            // Write the settings register during the second half, with matching still disabled
+            bool custom = i >= 24;
+            transfer(io, pixel, custom ? CONTROL_CUSTOM_CONFIG : 0u, 0, i % 4, i / 4,
+                     custom ? DEFAULT_CONFIG_WORD : 0u);
         }
         check(io.completed_id == 0, "idle interface", 0, 0, 0);
         std::cout << "PASS: video forwarding and idle snapshot interface\n";
@@ -486,6 +639,8 @@ int main(int argc, char **argv)
     test_motion(io);
     test_reference_cases(io, older_frame, newer_frame);
     test_requests_and_recovery(io, newer_frame);
+    test_runtime_settings(io, older_frame, newer_frame);
+    test_settings_boundaries(io, older_frame, newer_frame);
     std::cout << "PASS: direct reference vectors, coherent snapshots and unchanged video\n";
     return 0;
 }
