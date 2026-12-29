@@ -1,0 +1,266 @@
+Copyright 1986-2022 Xilinx, Inc. All Rights Reserved. Copyright 2022-2023 Advanced Micro Devices, Inc. All Rights Reserved.
+--------------------------------------------------------------------------------------------------------------------------------------------------------
+| Tool Version : Vivado v.2023.1 (win64) Build 3865809 Sun May  7 15:05:29 MDT 2023
+| Date         : Tue Dec 29 11:33:06 2026
+| Host         : (removed)
+| Command      : report_timing_summary -report_unconstrained -file timing.rpt
+| Design       : base_wrapper
+| Device       : 7z020-clg400
+| Speed File   : -1  PRODUCTION 1.12 2019-11-22
+| Design State : Routed
+--------------------------------------------------------------------------------------------------------------------------------------------------------
+
+Timing Summary Report
+
+------------------------------------------------------------------------------------------------
+| Timer Settings
+| --------------
+------------------------------------------------------------------------------------------------
+
+  Enable Multi Corner Analysis               :  Yes
+  Enable Pessimism Removal                   :  Yes
+  Pessimism Removal Resolution               :  Nearest Common Node
+  Enable Input Delay Default Clock           :  No
+  Enable Preset / Clear Arcs                 :  No
+  Disable Flight Delays                      :  No
+  Ignore I/O Paths                           :  No
+  Timing Early Launch at Borrowing Latches   :  No
+  Borrow Time for Max Delay Exceptions       :  Yes
+  Merge Timing Exceptions                    :  Yes
+
+  Corner  Analyze    Analyze    
+  Name    Max Paths  Min Paths  
+  ------  ---------  ---------  
+  Slow    Yes        Yes        
+  Fast    Yes        Yes        
+
+
+------------------------------------------------------------------------------------------------
+| Report Methodology
+| ------------------
+------------------------------------------------------------------------------------------------
+
+No report available as report_methodology has not been run prior. Run report_methodology on the current design for the summary of methodology violations.
+
+
+
+check_timing report
+
+Table of Contents
+-----------------
+1. checking no_clock (0)
+2. checking constant_clock (0)
+3. checking pulse_width_clock (0)
+4. checking unconstrained_internal_endpoints (0)
+5. checking no_input_delay (12)
+6. checking no_output_delay (20)
+7. checking multiple_clock (0)
+8. checking generated_clocks (0)
+9. checking loops (0)
+10. checking partial_input_delay (0)
+11. checking partial_output_delay (0)
+12. checking latch_loops (0)
+
+1. checking no_clock (0)
+------------------------
+ There are 0 register/latch pins with no clock.
+
+
+2. checking constant_clock (0)
+------------------------------
+ There are 0 register/latch pins with constant_clock.
+
+
+3. checking pulse_width_clock (0)
+---------------------------------
+ There are 0 register/latch pins which need pulse_width check
+
+
+4. checking unconstrained_internal_endpoints (0)
+------------------------------------------------
+ There are 0 pins that are not constrained for maximum delay.
+
+ There are 0 pins that are not constrained for maximum delay due to constant clock.
+
+
+5. checking no_input_delay (12)
+-------------------------------
+ There are 12 input ports with no input delay specified. (HIGH)
+
+ There are 0 input ports with no input delay but user has a false path constraint.
+
+
+6. checking no_output_delay (20)
+--------------------------------
+ There are 20 ports with no output delay specified. (HIGH)
+
+ There are 0 ports with no output delay but user has a false path constraint
+
+ There are 0 ports with no output delay but with a timing clock defined on it or propagating through it
+
+
+7. checking multiple_clock (0)
+------------------------------
+ There are 0 register/latch pins with multiple clocks.
+
+
+8. checking generated_clocks (0)
+--------------------------------
+ There are 0 generated clocks that are not connected to a clock source.
+
+
+9. checking loops (0)
+---------------------
+ There are 0 combinational loops in the design.
+
+
+10. checking partial_input_delay (0)
+------------------------------------
+ There are 0 input ports with partial input delay specified.
+
+
+11. checking partial_output_delay (0)
+-------------------------------------
+ There are 0 ports with partial output delay specified.
+
+
+12. checking latch_loops (0)
+----------------------------
+ There are 0 combinational latch loops in the design through latch input
+
+
+
+------------------------------------------------------------------------------------------------
+| Design Timing Summary
+| ---------------------
+------------------------------------------------------------------------------------------------
+
+    WNS(ns)      TNS(ns)  TNS Failing Endpoints  TNS Total Endpoints      WHS(ns)      THS(ns)  THS Failing Endpoints  THS Total Endpoints     WPWS(ns)     TPWS(ns)  TPWS Failing Endpoints  TPWS Total Endpoints  
+    -------      -------  ---------------------  -------------------      -------      -------  ---------------------  -------------------     --------     --------  ----------------------  --------------------  
+      0.220        0.000                      0                64207        0.006        0.000                      0                63511        0.264        0.000                       0                 29111  
+
+
+All user specified timing constraints are met.
+
+
+------------------------------------------------------------------------------------------------
+| Clock Summary
+| -------------
+------------------------------------------------------------------------------------------------
+
+Clock                            Waveform(ns)         Period(ns)      Frequency(MHz)
+-----                            ------------         ----------      --------------
+clk_fpga_0                       {0.000 5.000}        10.000          100.000         
+  I                              {0.000 1.000}        2.000           500.000         
+    axi_dynclk_0_PXL_CLK_O       {0.000 4.000}        10.000          100.000         
+  clk_out1_base_clk_wiz_10MHz_0  {0.000 50.000}       100.000         10.000          
+  clkfbout_base_clk_wiz_10MHz_0  {0.000 10.000}       20.000          50.000          
+  mmcm_fbclk_out                 {0.000 5.000}        10.000          100.000         
+clk_fpga_1                       {0.000 3.500}        7.000           142.857         
+clk_fpga_2                       {0.000 2.500}        5.000           200.000         
+hdmi_in_clk_p                    {0.000 6.734}        13.468          74.250          
+  CLKFBIN                        {0.000 6.734}        13.468          74.250          
+  CLK_OUT_5x_hdmi_clk            {0.000 1.347}        2.694           371.250         
+    hdmi_in_PixelClk             {0.000 5.387}        13.468          74.250          
+
+
+------------------------------------------------------------------------------------------------
+| Intra Clock Table
+| -----------------
+------------------------------------------------------------------------------------------------
+
+Clock                                WNS(ns)      TNS(ns)  TNS Failing Endpoints  TNS Total Endpoints      WHS(ns)      THS(ns)  THS Failing Endpoints  THS Total Endpoints     WPWS(ns)     TPWS(ns)  TPWS Failing Endpoints  TPWS Total Endpoints  
+-----                                -------      -------  ---------------------  -------------------      -------      -------  ---------------------  -------------------     --------     --------  ----------------------  --------------------  
+clk_fpga_0                             0.643        0.000                      0                19699        0.028        0.000                      0                19699        2.500        0.000                       0                 10022  
+  I                                                                                                                                                                                0.333        0.000                       0                    11  
+    axi_dynclk_0_PXL_CLK_O             0.288        0.000                      0                 5320        0.106        0.000                      0                 5320        3.020        0.000                       0                  2818  
+  clk_out1_base_clk_wiz_10MHz_0                                                                                                                                                   97.845        0.000                       0                     2  
+  clkfbout_base_clk_wiz_10MHz_0                                                                                                                                                   17.845        0.000                       0                     3  
+  mmcm_fbclk_out                                                                                                                                                                   8.751        0.000                       0                     2  
+clk_fpga_1                             0.220        0.000                      0                31911        0.006        0.000                      0                31911        2.250        0.000                       0                 13039  
+clk_fpga_2                             0.897        0.000                      0                  337        0.122        0.000                      0                  337        0.264        0.000                       0                   158  
+hdmi_in_clk_p                                                                                                                                                                      3.734        0.000                       0                     1  
+  CLKFBIN                                                                                                                                                                         12.219        0.000                       0                     2  
+  CLK_OUT_5x_hdmi_clk                                                                                                                                                              1.027        0.000                       0                    15  
+    hdmi_in_PixelClk                   2.975        0.000                      0                 6142        0.058        0.000                      0                 6142        4.137        0.000                       0                  3038  
+
+
+------------------------------------------------------------------------------------------------
+| Inter Clock Table
+| -----------------
+------------------------------------------------------------------------------------------------
+
+From Clock              To Clock                    WNS(ns)      TNS(ns)  TNS Failing Endpoints  TNS Total Endpoints      WHS(ns)      THS(ns)  THS Failing Endpoints  THS Total Endpoints  
+----------              --------                    -------      -------  ---------------------  -------------------      -------      -------  ---------------------  -------------------  
+axi_dynclk_0_PXL_CLK_O  clk_fpga_0                    8.015        0.000                      0                   34                                                                        
+clk_fpga_1              clk_fpga_0                   28.321        0.000                      0                  216                                                                        
+hdmi_in_PixelClk        clk_fpga_0                   11.926        0.000                      0                   34                                                                        
+clk_fpga_0              axi_dynclk_0_PXL_CLK_O        8.607        0.000                      0                   42                                                                        
+clk_fpga_1              axi_dynclk_0_PXL_CLK_O        5.352        0.000                      0                   23                                                                        
+clk_fpga_0              clk_fpga_1                   19.251        0.000                      0                  270                                                                        
+axi_dynclk_0_PXL_CLK_O  clk_fpga_1                    8.619        0.000                      0                   11                                                                        
+hdmi_in_PixelClk        clk_fpga_1                   11.983        0.000                      0                   12                                                                        
+clk_fpga_0              hdmi_in_PixelClk              8.576        0.000                      0                   42                                                                        
+clk_fpga_1              hdmi_in_PixelClk              5.426        0.000                      0                   12                                                                        
+
+
+------------------------------------------------------------------------------------------------
+| Other Path Groups Table
+| -----------------------
+------------------------------------------------------------------------------------------------
+
+Path Group         From Clock         To Clock               WNS(ns)      TNS(ns)  TNS Failing Endpoints  TNS Total Endpoints      WHS(ns)      THS(ns)  THS Failing Endpoints  THS Total Endpoints  
+----------         ----------         --------               -------      -------  ---------------------  -------------------      -------      -------  ---------------------  -------------------  
+**async_default**  clk_fpga_1         clk_fpga_1               3.246        0.000                      0                   96        0.577        0.000                      0                   96  
+**async_default**  clk_fpga_2         clk_fpga_2               3.273        0.000                      0                    3        0.470        0.000                      0                    3  
+**async_default**  hdmi_in_PixelClk   hdmi_in_PixelClk        10.305        0.000                      0                    3        0.493        0.000                      0                    3  
+
+
+------------------------------------------------------------------------------------------------
+| User Ignored Path Table
+| -----------------------
+------------------------------------------------------------------------------------------------
+
+Path Group              From Clock              To Clock              
+----------              ----------              --------              
+(none)                                          axi_dynclk_0_PXL_CLK_O  
+(none)                  clk_fpga_0              axi_dynclk_0_PXL_CLK_O  
+(none)                  clk_fpga_1              axi_dynclk_0_PXL_CLK_O  
+(none)                                          clk_fpga_0              
+(none)                  axi_dynclk_0_PXL_CLK_O  clk_fpga_0              
+(none)                  clk_fpga_0              clk_fpga_0              
+(none)                  clk_fpga_1              clk_fpga_0              
+(none)                  clk_fpga_2              clk_fpga_0              
+(none)                  hdmi_in_PixelClk        clk_fpga_0              
+(none)                                          clk_fpga_1              
+(none)                  axi_dynclk_0_PXL_CLK_O  clk_fpga_1              
+(none)                  clk_fpga_0              clk_fpga_1              
+(none)                  clk_fpga_1              clk_fpga_1              
+(none)                  hdmi_in_PixelClk        clk_fpga_1              
+(none)                                          clk_fpga_2              
+(none)                  clk_fpga_0              clk_fpga_2              
+(none)                  hdmi_in_PixelClk        clk_fpga_2              
+(none)                                          hdmi_in_PixelClk        
+(none)                  clk_fpga_0              hdmi_in_PixelClk        
+(none)                  clk_fpga_1              hdmi_in_PixelClk        
+(none)                  clk_fpga_2              hdmi_in_PixelClk        
+(none)                  hdmi_in_PixelClk        hdmi_in_PixelClk        
+
+
+------------------------------------------------------------------------------------------------
+| Unconstrained Path Table
+| ------------------------
+------------------------------------------------------------------------------------------------
+
+Path Group                     From Clock                     To Clock                     
+----------                     ----------                     --------                     
+(none)                         CLKFBIN                                                       
+(none)                         I                                                             
+(none)                         clk_fpga_0                                                    
+(none)                         clk_fpga_2                                                    
+(none)                         clk_out1_base_clk_wiz_10MHz_0                                 
+(none)                         clkfbout_base_clk_wiz_10MHz_0                                 
+(none)                         mmcm_fbclk_out                                                
+(none)                                                        CLK_OUT_5x_hdmi_clk            
+(none)                                                        clk_fpga_0                     
+(none)                                                        clk_fpga_2

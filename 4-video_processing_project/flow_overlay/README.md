@@ -58,17 +58,13 @@ All with the 2023.1 tools, for the 142.86 MHz (7 ns) clock of the video stream.
 | Area of this block in the whole design | 257 LUT, 680 flip-flops, 3 block RAMs, 0 DSP |
 | Area of the whole design | 17,125 LUT (32%), 27,988 flip-flops (26%), 62 block RAMs (44%), 39 DSP (18%) |
 
-The whole-design run was a trial in a temporary copy of the course's base project, with the changes of `block_matching/build_overlay.tcl` made by hand; that script itself needs 2026.1 and was not run. The result is in `trial_bitstream/`. The bitstream that is committed on branch `optical_flow_block_matching_algo` does not contain this block.
+The whole-design run was a trial in a temporary copy of the course's base project, with the changes of `block_matching/build_overlay.tcl` made by hand; that script itself needs 2026.1 and was not run. The chip file and Vivado's reports are in [`trial_bitstream/`](trial_bitstream/README.md). The team's bitstream, `block_matching/build/block_matching.bit`, does not contain this block.
 
 ## Try it on a board
 
-`trial_bitstream/` holds the chip file from the whole-design run above, with both blocks in it. You do not need to build anything. **It has never been loaded on a board.** It is meant for a first try; the team's bitstream is still the one on branch `optical_flow_block_matching_algo`. Both have the same file names, because the notebook loads `block_matching.bit`, so never mix the `.bit` of one with the `.hwh` of the other.
+`trial_bitstream/arrows_trial.bit` holds both blocks, so nothing has to be built. **It has never been loaded on a board.**
 
-1. Copy these seven files into one folder on the board:
-   - from `software_reference/`: `Live_Demo.ipynb`, `live_view.py`, `flow_filters.py`, `of_ref.py`, `flow_overlay.py`
-   - from `flow_overlay/trial_bitstream/`: `block_matching.bit`, `block_matching.hwh`
-2. Connect a 1280 × 720, 60 Hz source to HDMI IN and a monitor to HDMI OUT.
-3. In the notebook, run the first code cell, section 1 and section 8.
+The easiest way is one run of `software_reference/Board_Check.ipynb`, in [three steps](../README.md#try-it-on-a-board). It checks this block too: memory, test picture, live arrows. To only look at the arrows, open `software_reference/Live_Demo.ipynb` and run the first code cell, section 1 and section 8:
 
 | When | What the monitor should show |
 |---|---|
@@ -97,6 +93,8 @@ To add the block to the overlay, two changes in `block_matching/build_overlay.tc
 2. `source` `insert_overlay.tcl` from this folder just before `validate_bd_design`.
 
 ## Still to check on a board
+
+`Board_Check.ipynb` records the first two points.
 
 - `arrows.self_check()` and `arrows.test_pattern()`: map memory, arrow directions, colours.
 - How many updates per second Python reaches. In the emulator the arrows change 60 times per second if Python needs less than about 5 ms per update (copy, filter, write), and 30 times if it needs up to about 22 ms. The time on the board's processor is not measured. The video itself stays at 60 frames per second either way.

@@ -16,6 +16,7 @@ Drawn per 32 x 32 block, as in demo_arrows.py:
 Needs NumPy and OpenCV or Pillow. Python 3.6 or later. On the board it also needs of_ref.py
 and flow_filters.py next to it.
 """
+import os
 import time
 
 import numpy as np
@@ -40,6 +41,48 @@ try:
     import cv2
 except ImportError:             # Pillow is used instead
     cv2 = None
+
+
+# ---- start on the board ---------------------------------------------------------------------
+BITSTREAMS = (("arrows_trial.bit", "../flow_overlay/trial_bitstream"),    # block_matching and flow_overlay
+              ("block_matching.bit", "../block_matching/build"))          # the team's: block_matching only
+
+
+def find_bitstream(name=None):
+    """Path of a chip file that lies beside this file or at its place in the repository.
+
+    name: "arrows_trial.bit" or "block_matching.bit"; default: the first of them that is found."""
+    here = os.path.dirname(os.path.abspath(__file__))
+    for known, folder in BITSTREAMS:
+        for place in (here, os.path.join(here, folder)):
+            path = os.path.normpath(os.path.join(place, known))
+            if name in (None, known) and os.path.exists(path):
+                if not os.path.exists(path[:-4] + ".hwh"):
+                    raise IOError("%s.hwh is missing beside the .bit file" % path[:-4])
+                return path
+    raise IOError("chip file %s not found: copy the whole folder 4-video_processing_project to the board"
+                  % (name or BITSTREAMS[0][0]))
+
+
+def start_video(overlay, pixelformat=None):
+    """HDMI input -> monitor, matching on. Returns matcher, hdmi_in, hdmi_out.
+
+    pixelformat: PIXEL_RGBA on the board, both blocks need 4 bytes per pixel; None for the emulator."""
+    hdmi_in, hdmi_out = overlay.video.hdmi_in, overlay.video.hdmi_out
+    matcher = overlay.video.block_matching_0
+    matcher.write(REQUEST_OFFSET, 0)
+    matcher.write(CONTROL_OFFSET, 0)
+    hdmi_in.configure(pixelformat)                  # waits up to 60 s for a source (PYNQ v2.5)
+    mode = hdmi_in.mode
+    if (mode.width, mode.height) != (FRAME_WIDTH, FRAME_HEIGHT):
+        hdmi_in.close()
+        raise ValueError("the HDMI source sends %d x %d: set it to 1280 x 720 at 60 Hz" % (mode.width, mode.height))
+    hdmi_out.configure(mode, pixelformat)
+    hdmi_in.start()
+    hdmi_out.start()
+    hdmi_in.tie(hdmi_out)                           # the monitor shows the input directly
+    start_matching(matcher)
+    return matcher, hdmi_in, hdmi_out
 
 
 # ---- control of the matcher ---------------------------------------------------------------
@@ -89,14 +132,20 @@ class MotionReader:
         self.first = None               # (time, newer frame ID) of the first and the last snapshot
         self.last = None
 
-    def read(self):
-        """Returns older_id, newer_id, dx, dy, trusted (22 x 40 arrays)."""
+    def ask(self):
+        """Writes a new request and returns its ID, for read(token). read() alone does both."""
         m = self.matcher
         token = ((m.read(REQUEST_OFFSET) + 1) & 0xFFFFFFFF) or 1
         if token == m.read(COMPLETED_OFFSET):
             token = ((token + 1) & 0xFFFFFFFF) or 1
-        t0 = self.now()
         m.write(REQUEST_OFFSET, token)
+        return token
+
+    def read(self, token=None):
+        """Returns older_id, newer_id, dx, dy, trusted (22 x 40 arrays)."""
+        m = self.matcher
+        t0 = self.now()
+        token = self.ask() if token is None else token
         done = False
         try:
             while m.read(COMPLETED_OFFSET) != token:
@@ -263,14 +312,12 @@ class FileDisplay:
     """Saves every `every`-th picture as a JPEG in `folder` (to look at the result without a screen)."""
 
     def __init__(self, folder, every=10, quality=85):
-        import os
         os.makedirs(folder, exist_ok=True)
         self.folder, self.every, self.quality = folder, every, quality
         self._n = 0
         self.saved = []
 
     def show(self, rgb):
-        import os
         if self._n % self.every == 0:
             path = os.path.join(self.folder, "view_%04d.jpg" % self._n)
             with open(path, "wb") as f:
@@ -290,7 +337,7 @@ class NullDisplay:
         pass
 
 
-def _release(frame):
+def free_frame(frame):
     """Give a frame from hdmi_in.readframe() back to the video driver."""
     free = getattr(frame, "freebuffer", None)
     if free is not None:
@@ -359,7 +406,7 @@ def run_live(matcher, hdmi_in=None, hdmi_out=None, seconds=20.0, display="notebo
     mark_first = None
     black = np.zeros((FRAME_HEIGHT // step, width, 3), np.uint8)
     if drawing and hdmi_in is not None:
-        _release(hdmi_in.readframe())           # the driver may hand out an old frame after a pause
+        free_frame(hdmi_in.readframe())           # the driver may hand out an old frame after a pause
     started = time.perf_counter()
     try:
         while True:
@@ -390,13 +437,13 @@ def run_live(matcher, hdmi_in=None, hdmi_out=None, seconds=20.0, display="notebo
                 a = time.perf_counter()
                 if hdmi_in is not None:
                     for _ in range(flush_frames):
-                        _release(hdmi_in.readframe())
+                        free_frame(hdmi_in.readframe())
                 if display == "hdmi":
                     picture = hdmi_in.readframe()
                 elif hdmi_in is not None:
                     frame = hdmi_in.readframe()
                     picture = np.ascontiguousarray(frame[::step, ::step, :3])
-                    _release(frame)
+                    free_frame(frame)
                 else:
                     picture = black.copy()
                 b = time.perf_counter()

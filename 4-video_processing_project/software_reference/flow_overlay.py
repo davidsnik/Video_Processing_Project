@@ -98,8 +98,9 @@ class FlowOverlay:
         self.wait_until_used()
         start = MAPS_OFFSET // 4 + (1 - self.status()[1]) * MAP_WORDS
         words = (np.arange(ROWS * COLS, dtype=np.uint32) * 40503 + 977) & 0x1FFFF
-        self.ip.mmio.array[start:start + ROWS * COLS] = words
-        back = np.array(self.ip.mmio.array[start:start + ROWS * COLS], copy=True)
-        if not (back == words).all():
-            raise RuntimeError("%d of %d words read back wrongly: does the bitstream match this driver?"
-                               % ((back != words).sum(), words.size))
+        for words in (words, words ^ 0x1FFFF):          # every bit once 0 and once 1
+            self.ip.mmio.array[start:start + ROWS * COLS] = words
+            back = np.array(self.ip.mmio.array[start:start + ROWS * COLS], copy=True)
+            if not (back == words).all():
+                raise RuntimeError("%d of %d words read back wrongly: does the bitstream match this driver?"
+                                   % ((back != words).sum(), words.size))

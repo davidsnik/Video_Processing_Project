@@ -1,0 +1,151 @@
+Copyright 1986-2022 Xilinx, Inc. All Rights Reserved. Copyright 2022-2023 Advanced Micro Devices, Inc. All Rights Reserved.
+----------------------------------------------------------------------------------------------------------------------------------------------------------------------
+| Tool Version : Vivado v.2023.1 (win64) Build 3865809 Sun May  7 15:05:29 MDT 2023
+| Date         : Tue Dec 29 11:32:54 2026
+| Host         : (removed)
+| Command      : report_utilization -hierarchical -hierarchical_depth 4 -file util_hier.rpt
+| Design       : base_wrapper
+| Device       : xc7z020clg400-1
+| Speed File   : -1
+| Design State : Routed
+----------------------------------------------------------------------------------------------------------------------------------------------------------------------
+
+Utilization Design Information
+
+Table of Contents
+-----------------
+1. Utilization by Hierarchy
+
+1. Utilization by Hierarchy
+---------------------------
+
++--------------------------------------------+---------------------------------------------------------+------------+------------+---------+------+-------+--------+--------+------------+
+|                  Instance                  |                          Module                         | Total LUTs | Logic LUTs | LUTRAMs | SRLs |  FFs  | RAMB36 | RAMB18 | DSP Blocks |
++--------------------------------------------+---------------------------------------------------------+------------+------------+---------+------+-------+--------+--------+------------+
+| base_wrapper                               |                                                   (top) |      17125 |      16426 |      42 |  657 | 27988 |     61 |      2 |         39 |
+|   (base_wrapper)                           |                                                   (top) |          0 |          0 |       0 |    0 |     0 |      0 |      0 |          0 |
+|   base_i                                   |                                                    base |      17125 |      16426 |      42 |  657 | 27988 |     61 |      2 |         39 |
+|     (base_i)                               |                                                    base |          0 |          0 |       0 |    0 |     0 |      0 |      0 |          0 |
+|     audio_codec_ctrl_0                     |                               base_audio_codec_ctrl_0_0 |        166 |        166 |       0 |    0 |   294 |      0 |      0 |          0 |
+|       (audio_codec_ctrl_0)                 |                               base_audio_codec_ctrl_0_0 |          0 |          0 |       0 |    0 |     0 |      0 |      0 |          0 |
+|       U0                                   |                      base_audio_codec_ctrl_0_0_i2s_ctrl |        166 |        166 |       0 |    0 |   294 |      0 |      0 |          0 |
+|         AXI_LITE_IPIF_I                    |                 base_audio_codec_ctrl_0_0_axi_lite_ipif |         86 |         86 |       0 |    0 |    49 |      0 |      0 |          0 |
+|         USER_LOGIC_I                       |                    base_audio_codec_ctrl_0_0_user_logic |         80 |         80 |       0 |    0 |   245 |      0 |      0 |          0 |
+|     btns_gpio                              |                                        base_btns_gpio_0 |         74 |         74 |       0 |    0 |   109 |      0 |      0 |          0 |
+|       U0                                   |                               base_btns_gpio_0_axi_gpio |         74 |         74 |       0 |    0 |   109 |      0 |      0 |          0 |
+|         (U0)                               |                               base_btns_gpio_0_axi_gpio |          0 |          0 |       0 |    0 |    13 |      0 |      0 |          0 |
+|         AXI_LITE_IPIF_I                    |                          base_btns_gpio_0_axi_lite_ipif |         64 |         64 |       0 |    0 |    52 |      0 |      0 |          0 |
+|         INTR_CTRLR_GEN.INTERRUPT_CONTROL_I |                      base_btns_gpio_0_interrupt_control |          2 |          2 |       0 |    0 |     9 |      0 |      0 |          0 |
+|         gpio_core_1                        |                              base_btns_gpio_0_GPIO_Core |          8 |          8 |       0 |    0 |    35 |      0 |      0 |          0 |
+|     clk_wiz_10MHz                          |                                    base_clk_wiz_10MHz_0 |          0 |          0 |       0 |    0 |     0 |      0 |      0 |          0 |
+|       inst                                 |                            base_clk_wiz_10MHz_0_clk_wiz |          0 |          0 |       0 |    0 |     0 |      0 |      0 |          0 |
+|     concat_interrupts                      |                                base_concat_interrupts_0 |          0 |          0 |       0 |    0 |     0 |      0 |      0 |          0 |
+|     leds_gpio                              |                                        base_leds_gpio_0 |         65 |         65 |       0 |    0 |    88 |      0 |      0 |          0 |
+|       U0                                   |                               base_leds_gpio_0_axi_gpio |         65 |         65 |       0 |    0 |    88 |      0 |      0 |          0 |
+|         (U0)                               |                               base_leds_gpio_0_axi_gpio |          0 |          0 |       0 |    0 |    13 |      0 |      0 |          0 |
+|         AXI_LITE_IPIF_I                    |                          base_leds_gpio_0_axi_lite_ipif |         60 |         60 |       0 |    0 |    52 |      0 |      0 |          0 |
+|         INTR_CTRLR_GEN.INTERRUPT_CONTROL_I |                      base_leds_gpio_0_interrupt_control |          2 |          2 |       0 |    0 |     9 |      0 |      0 |          0 |
+|         gpio_core_1                        |                              base_leds_gpio_0_GPIO_Core |          3 |          3 |       0 |    0 |    14 |      0 |      0 |          0 |
+|     ps7_0                                  |                                            base_ps7_0_0 |          2 |          2 |       0 |    0 |     0 |      0 |      0 |          0 |
+|       inst                                 | base_ps7_0_0_processing_system7_v5_5_processing_system7 |          2 |          2 |       0 |    0 |     0 |      0 |      0 |          0 |
+|     ps7_0_axi_periph                       |                                 base_ps7_0_axi_periph_0 |       3475 |       3116 |       0 |  359 |  5252 |      0 |      0 |          0 |
+|       m00_couplers                         |                                 m00_couplers_imp_DE2YVW |        399 |        339 |       0 |   60 |   550 |      0 |      0 |          0 |
+|         auto_pc                            |                                          base_auto_pc_0 |        381 |        321 |       0 |   60 |   470 |      0 |      0 |          0 |
+|         m00_regslice                       |                                    base_m00_regslice_16 |         18 |         18 |       0 |    0 |    80 |      0 |      0 |          0 |
+|       m01_couplers                         |                                m01_couplers_imp_1C31QAY |         60 |         60 |       0 |    0 |   292 |      0 |      0 |          0 |
+|         m01_regslice                       |                                    base_m01_regslice_16 |         60 |         60 |       0 |    0 |   292 |      0 |      0 |          0 |
+|       m02_couplers                         |                                m02_couplers_imp_1M1FQ9D |        390 |        331 |       0 |   59 |   532 |      0 |      0 |          0 |
+|         auto_pc                            |                                          base_auto_pc_1 |        372 |        313 |       0 |   59 |   468 |      0 |      0 |          0 |
+|         m02_regslice                       |                                    base_m02_regslice_16 |         18 |         18 |       0 |    0 |    64 |      0 |      0 |          0 |
+|       m03_couplers                         |                                 m03_couplers_imp_L4H1ON |        374 |        315 |       0 |   59 |   512 |      0 |      0 |          0 |
+|         auto_pc                            |                                          base_auto_pc_2 |        356 |        297 |       0 |   59 |   428 |      0 |      0 |          0 |
+|         m03_regslice                       |                                    base_m03_regslice_16 |         18 |         18 |       0 |    0 |    84 |      0 |      0 |          0 |
+|       m04_couplers                         |                                 m04_couplers_imp_BMW16V |        398 |        339 |       0 |   59 |   532 |      0 |      0 |          0 |
+|         auto_pc                            |                                          base_auto_pc_3 |        380 |        321 |       0 |   59 |   468 |      0 |      0 |          0 |
+|         m04_regslice                       |                                    base_m04_regslice_14 |         18 |         18 |       0 |    0 |    64 |      0 |      0 |          0 |
+|       m05_couplers                         |                                m05_couplers_imp_1E6Q06P |        397 |        338 |       0 |   59 |   536 |      0 |      0 |          0 |
+|         auto_pc                            |                                          base_auto_pc_4 |        379 |        320 |       0 |   59 |   468 |      0 |      0 |          0 |
+|         m05_regslice                       |                                    base_m05_regslice_14 |         18 |         18 |       0 |    0 |    68 |      0 |      0 |          0 |
+|       m06_couplers                         |                                m06_couplers_imp_1JMSMUI |          9 |          9 |       0 |    0 |     8 |      0 |      0 |          0 |
+|         m06_regslice                       |                                    base_m06_regslice_14 |          9 |          9 |       0 |    0 |     8 |      0 |      0 |          0 |
+|       m07_couplers                         |                                 m07_couplers_imp_NQLRRW |        397 |        338 |       0 |   59 |   536 |      0 |      0 |          0 |
+|         auto_pc                            |                                          base_auto_pc_5 |        380 |        321 |       0 |   59 |   468 |      0 |      0 |          0 |
+|         m07_regslice                       |                                    base_m07_regslice_14 |         17 |         17 |       0 |    0 |    68 |      0 |      0 |          0 |
+|       s00_couplers                         |                                s00_couplers_imp_1WI8JL5 |         60 |         60 |       0 |    0 |   294 |      0 |      0 |          0 |
+|         auto_pc                            |                                          base_auto_pc_6 |          0 |          0 |       0 |    0 |     0 |      0 |      0 |          0 |
+|         s00_regslice                       |                                    base_s00_regslice_16 |         60 |         60 |       0 |    0 |   294 |      0 |      0 |          0 |
+|       xbar                                 |                                             base_xbar_6 |        992 |        988 |       0 |    4 |  1460 |      0 |      0 |          0 |
+|         inst                               |           base_xbar_6_axi_crossbar_v2_1_29_axi_crossbar |        992 |        988 |       0 |    4 |  1460 |      0 |      0 |          0 |
+|     rgbleds_gpio                           |                                     base_rgbleds_gpio_0 |         44 |         44 |       0 |    0 |    62 |      0 |      0 |          0 |
+|       U0                                   |                            base_rgbleds_gpio_0_axi_gpio |         44 |         44 |       0 |    0 |    62 |      0 |      0 |          0 |
+|         (U0)                               |                            base_rgbleds_gpio_0_axi_gpio |          0 |          0 |       0 |    0 |     9 |      0 |      0 |          0 |
+|         AXI_LITE_IPIF_I                    |                       base_rgbleds_gpio_0_axi_lite_ipif |         34 |         34 |       0 |    0 |    33 |      0 |      0 |          0 |
+|         gpio_core_1                        |                           base_rgbleds_gpio_0_GPIO_Core |         10 |         10 |       0 |    0 |    20 |      0 |      0 |          0 |
+|     rst_ps7_0_fclk0                        |                                  base_rst_ps7_0_fclk0_0 |         18 |         17 |       0 |    1 |    37 |      0 |      0 |          0 |
+|       U0                                   |                   base_rst_ps7_0_fclk0_0_proc_sys_reset |         18 |         17 |       0 |    1 |    37 |      0 |      0 |          0 |
+|         (U0)                               |                   base_rst_ps7_0_fclk0_0_proc_sys_reset |          0 |          0 |       0 |    0 |     2 |      0 |      0 |          0 |
+|         EXT_LPF                            |                              base_rst_ps7_0_fclk0_0_lpf |          5 |          4 |       0 |    1 |    17 |      0 |      0 |          0 |
+|         SEQ                                |                     base_rst_ps7_0_fclk0_0_sequence_psr |         13 |         13 |       0 |    0 |    18 |      0 |      0 |          0 |
+|     rst_ps7_0_fclk1                        |                                  base_rst_ps7_0_fclk1_0 |         18 |         17 |       0 |    1 |    37 |      0 |      0 |          0 |
+|       U0                                   |                   base_rst_ps7_0_fclk1_0_proc_sys_reset |         18 |         17 |       0 |    1 |    37 |      0 |      0 |          0 |
+|         (U0)                               |                   base_rst_ps7_0_fclk1_0_proc_sys_reset |          0 |          0 |       0 |    0 |     2 |      0 |      0 |          0 |
+|         EXT_LPF                            |                              base_rst_ps7_0_fclk1_0_lpf |          5 |          4 |       0 |    1 |    17 |      0 |      0 |          0 |
+|         SEQ                                |                     base_rst_ps7_0_fclk1_0_sequence_psr |         13 |         13 |       0 |    0 |    18 |      0 |      0 |          0 |
+|     switches_gpio                          |                                    base_switches_gpio_0 |         66 |         66 |       0 |    0 |    89 |      0 |      0 |          0 |
+|       U0                                   |                           base_switches_gpio_0_axi_gpio |         66 |         66 |       0 |    0 |    89 |      0 |      0 |          0 |
+|         (U0)                               |                           base_switches_gpio_0_axi_gpio |          0 |          0 |       0 |    0 |    11 |      0 |      0 |          0 |
+|         AXI_LITE_IPIF_I                    |                      base_switches_gpio_0_axi_lite_ipif |         54 |         54 |       0 |    0 |    50 |      0 |      0 |          0 |
+|         INTR_CTRLR_GEN.INTERRUPT_CONTROL_I |                  base_switches_gpio_0_interrupt_control |          4 |          4 |       0 |    0 |     9 |      0 |      0 |          0 |
+|         gpio_core_1                        |                          base_switches_gpio_0_GPIO_Core |          8 |          8 |       0 |    0 |    19 |      0 |      0 |          0 |
+|     system_interrupts                      |                                base_system_interrupts_0 |        203 |        203 |       0 |    0 |   218 |      0 |      0 |          0 |
+|       U0                                   |                       base_system_interrupts_0_axi_intc |        203 |        203 |       0 |    0 |   218 |      0 |      0 |          0 |
+|         (U0)                               |                       base_system_interrupts_0_axi_intc |          0 |          0 |       0 |    0 |     4 |      0 |      0 |          0 |
+|         AXI_LITE_IPIF_I                    |                  base_system_interrupts_0_axi_lite_ipif |        116 |        116 |       0 |    0 |    62 |      0 |      0 |          0 |
+|         INTC_CORE_I                        |                      base_system_interrupts_0_intc_core |         87 |         87 |       0 |    0 |   152 |      0 |      0 |          0 |
+|     video                                  |                                       video_imp_1KRFORE |      13001 |      12663 |      42 |  296 | 21802 |     61 |      2 |         39 |
+|       axi_interconnect_0                   |                               base_axi_interconnect_0_1 |       1307 |       1246 |       0 |   61 |  3246 |      0 |      0 |          0 |
+|         m00_couplers                       |                                m00_couplers_imp_1FYRJNX |         18 |         18 |       0 |    0 |    90 |      0 |      0 |          0 |
+|         m01_couplers                       |                                 m01_couplers_imp_AMBB5N |         57 |         57 |       0 |    0 |   344 |      0 |      0 |          0 |
+|         m02_couplers                       |                                 m02_couplers_imp_P0IUHS |         57 |         57 |       0 |    0 |   262 |      0 |      0 |          0 |
+|         m03_couplers                       |                                m03_couplers_imp_1J9C68M |         18 |         18 |       0 |    0 |    88 |      0 |      0 |          0 |
+|         m04_couplers                       |                                m04_couplers_imp_19743FA |         18 |         18 |       0 |    0 |    93 |      0 |      0 |          0 |
+|         m05_couplers                       |                                 m05_couplers_imp_HQG6QO |         18 |         18 |       0 |    0 |    62 |      0 |      0 |          0 |
+|         m06_couplers                       |                                 m06_couplers_imp_IQPA7V |         57 |         57 |       0 |    0 |   262 |      0 |      0 |          0 |
+|         m07_couplers                       |                                m07_couplers_imp_1PQNA19 |         57 |         57 |       0 |    0 |   344 |      0 |      0 |          0 |
+|         m08_couplers                       |                                m08_couplers_imp_11R48SB |         18 |         18 |       0 |    0 |    63 |      0 |      0 |          0 |
+|         m09_couplers                       |                                 m09_couplers_imp_5UZHFX |         18 |         18 |       0 |    0 |    93 |      0 |      0 |          0 |
+|         m10_couplers                       |                                  m10_couplers_imp_QXUAT |         39 |         39 |       0 |    0 |   284 |      0 |      0 |          0 |
+|         m11_couplers                       |                                m11_couplers_imp_18BLPSJ |         39 |         39 |       0 |    0 |   288 |      0 |      0 |          0 |
+|         s00_couplers                       |                                 s00_couplers_imp_YXTABC |        470 |        409 |       0 |   61 |   836 |      0 |      0 |          0 |
+|         xbar                               |                                             base_xbar_9 |        423 |        423 |       0 |    0 |   137 |      0 |      0 |          0 |
+|       axi_mem_intercon                     |                                 base_axi_mem_intercon_1 |        770 |        737 |      10 |   23 |   937 |      0 |      0 |          0 |
+|         m00_couplers                       |                                m00_couplers_imp_1UNZW92 |        335 |        325 |      10 |    0 |   385 |      0 |      0 |          0 |
+|         s01_couplers                       |                                s01_couplers_imp_1BPETZ9 |        164 |        142 |       0 |   22 |   230 |      0 |      0 |          0 |
+|         xbar                               |                                            base_xbar_10 |        272 |        271 |       0 |    1 |   322 |      0 |      0 |          0 |
+|       axi_vdma                             |                                         base_axi_vdma_0 |       2178 |       2019 |       8 |  151 |  3438 |      5 |      1 |          0 |
+|         (axi_vdma)                         |                                         base_axi_vdma_0 |          0 |          0 |       0 |    0 |     0 |      0 |      0 |          0 |
+|         U0                                 |                                base_axi_vdma_0_axi_vdma |       2178 |       2019 |       8 |  151 |  3438 |      5 |      1 |          0 |
+|       block_matching_0                     |                                 base_block_matching_0_0 |       3710 |       3700 |       0 |   10 |  4073 |     49 |      0 |          3 |
+|         (block_matching_0)                 |                                 base_block_matching_0_0 |          0 |          0 |       0 |    0 |     0 |      0 |      0 |          0 |
+|         inst                               |                  base_block_matching_0_0_block_matching |       3710 |       3700 |       0 |   10 |  4073 |     49 |      0 |          3 |
+|       flow_overlay_0                       |                                   base_flow_overlay_0_0 |        257 |        257 |       0 |    0 |   680 |      3 |      0 |          0 |
+|         (flow_overlay_0)                   |                                   base_flow_overlay_0_0 |          0 |          0 |       0 |    0 |     0 |      0 |      0 |          0 |
+|         inst                               |                      base_flow_overlay_0_0_flow_overlay |        257 |        257 |       0 |    0 |   680 |      3 |      0 |          0 |
+|       hdmi_in                              |                                      hdmi_in_imp_1J5I8O |       2504 |       2455 |      24 |   25 |  4746 |      3 |      0 |         18 |
+|         axis_register_slice_0              |                            base_axis_register_slice_0_0 |         18 |         18 |       0 |    0 |    57 |      0 |      0 |          0 |
+|         color_convert                      |                                    base_color_convert_0 |        396 |        376 |       0 |   20 |   536 |      0 |      0 |         18 |
+|         frontend                           |                                    frontend_imp_13KUJBY |       1674 |       1645 |      24 |    5 |  3507 |      3 |      0 |          0 |
+|         pixel_pack                         |                                       base_pixel_pack_0 |        417 |        417 |       0 |    0 |   646 |      0 |      0 |          0 |
+|       hdmi_out                             |                                    hdmi_out_imp_1RSCXJD |       2275 |       2250 |       0 |   25 |  4648 |      1 |      1 |         18 |
+|         axis_register_slice_0              |                            base_axis_register_slice_0_1 |         18 |         18 |       0 |    0 |    57 |      0 |      0 |          0 |
+|         color_convert                      |                                    base_color_convert_1 |        396 |        376 |       0 |   20 |   536 |      0 |      0 |         18 |
+|         frontend                           |                                    frontend_imp_1JYZ9V6 |       1550 |       1545 |       0 |    5 |  3576 |      1 |      1 |          0 |
+|         pixel_unpack                       |                                     base_pixel_unpack_0 |        311 |        311 |       0 |    0 |   479 |      0 |      0 |          0 |
+|       proc_sys_reset_pixelclk              |                          base_proc_sys_reset_pixelclk_0 |         18 |         17 |       0 |    1 |    34 |      0 |      0 |          0 |
+|         U0                                 |           base_proc_sys_reset_pixelclk_0_proc_sys_reset |         18 |         17 |       0 |    1 |    34 |      0 |      0 |          0 |
+|       xlconcat_0                           |                                       base_xlconcat_0_0 |          0 |          0 |       0 |    0 |     0 |      0 |      0 |          0 |
+|     xlconcat_0                             |                                       base_xlconcat_0_1 |          0 |          0 |       0 |    0 |     0 |      0 |      0 |          0 |
++--------------------------------------------+---------------------------------------------------------+------------+------------+---------+------+-------+--------+--------+------------+
+* Note: The sum of lower-level cells may be larger than their parent cells total, due to cross-hierarchy LUT combining
+
+

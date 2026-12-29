@@ -4,3 +4,4 @@ __pycache__/
 c_ref/*.dll
 c_ref/*.so
 c_ref/*.dylib
+board_check_result*.html

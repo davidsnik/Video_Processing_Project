@@ -498,6 +498,11 @@ class SimHDMIIn:
         if channel is not None:
             channel.tied = True
 
+    @property
+    def activeframe(self):
+        """As overlay.video.axi_vdma.readchannel.activeframe: the buffer that is being filled, 0 to 3."""
+        return self._matcher.frame % 4
+
     def readframe(self):
         """Returns a 720x1280x4 array (RGBA). Blocks only if no new frame has arrived yet."""
         if self._matcher.frame <= self._seen:
@@ -598,10 +603,13 @@ class SimFlowOverlay:
 
 
 class SimOverlay:
-    """Stands in for pynq.Overlay: .video.hdmi_in, .hdmi_out, .block_matching_0 and .flow_overlay_0."""
+    """Stands in for pynq.Overlay: .video.hdmi_in, .hdmi_out, .block_matching_0, .flow_overlay_0 and
+    .axi_vdma (only readchannel.activeframe)."""
 
     def __init__(self, source=None, fps=60.0, clock="wall", repeat=1):
         source = FrameSource.synthetic() if source is None else source
         matcher = SimMatcher(source, fps=fps, clock=clock, repeat=repeat)
-        self.video = types.SimpleNamespace(hdmi_in=SimHDMIIn(matcher), hdmi_out=SimHDMIOut(),
-                                           block_matching_0=matcher, flow_overlay_0=SimFlowOverlay(matcher))
+        hdmi_in = SimHDMIIn(matcher)
+        self.video = types.SimpleNamespace(hdmi_in=hdmi_in, hdmi_out=SimHDMIOut(), block_matching_0=matcher,
+                                           flow_overlay_0=SimFlowOverlay(matcher),
+                                           axi_vdma=types.SimpleNamespace(readchannel=hdmi_in))

@@ -37,7 +37,9 @@ Software side: `of_ref.py` and `hls_check/` follow the new interface; the new co
 | Item | Status |
 |---|---|
 | Decision D (demo form) | New block [`../flow_overlay`](../flow_overlay/README.md): it draws the arrows into the 60 frames/s video on the HDMI output, as the proposal promises. Python only sends the filtered vectors, and `block_matching` is not changed. Simulated, placed and routed; **not run on a board**. A trial bitstream with both blocks is in `../flow_overlay/trial_bitstream/` |
-| H1 timing, H5 block RAM of the whole design | Trial with Vivado 2023.1: base design + `block_matching` (417b049) + `flow_overlay` placed and routed. All timing constraints met (setup slack +0.220 ns, hold +0.006 ns). 17,125 LUT (32%), 27,988 flip-flops (26%), 62 block RAMs (44%), 39 DSP (18%). This does not prove the timing of the committed bitstream: that one was built with 2026.1, and its reports are still not in the repo |
+| H1 timing, H5 block RAM of the whole design | Trial with Vivado 2023.1: base design + `block_matching` (417b049) + `flow_overlay` placed and routed. All timing constraints met (setup slack +0.220 ns, hold +0.006 ns). 17,125 LUT (32%), 27,988 flip-flops (26%), 62 block RAMs (44%), 39 DSP (18%). This does not prove the timing of the team's bitstream: that one was built with 2026.1 |
+| H4 build reports | Of the trial: in `../flow_overlay/trial_bitstream/reports/`. Of the team's 2026.1 bitstream: still missing |
+| First board run, H10, H11 | Prepared as one run: `Board_Check.ipynb` compares the chip with the Python model on live video, measures the rates and the board's processor, checks the arrow block and writes one result file. Needs someone with a board |
 | To decide | Do we add the block to the overlay build? It takes two changes in `build_overlay.tcl` (listed in the block's README) |
 
 ## 1. Where we stand

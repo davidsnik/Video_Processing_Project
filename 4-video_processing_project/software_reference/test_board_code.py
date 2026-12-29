@@ -6,14 +6,21 @@ They use the emulator's manual clock, so they do not depend on the speed of the 
 That the emulator itself behaves like the HLS code is checked separately in C simulation
 (hls_check/compare_trace.py, results/sim_matcher_trace_417b049.txt).
 """
+import base64
+import io
+import json
+import os
+import re
+
 import numpy as np
 import pytest
 
+import board_check
 import live_view as lv
 import overlay_model
 from flow_overlay import FlowOverlay
 from flow_filters import DisplayFilter, moving, neighbour_ok, rim_ok, temporal_ok
-from of_ref import encode_snapshot, flow_hls, pack_settings
+from of_ref import encode_snapshot, flow_hls, pack_settings, to_gray
 from sim_matcher import (COMPLETED_OFFSET, CONTROL_OFFSET, CONTROL_RESET, CONTROL_RUN, REQUEST_OFFSET,
                          SNAPSHOT_OFFSET, FrameSource, SimMatcher, SimOverlay)
 
@@ -325,3 +332,97 @@ def test_arrow_table_of_the_hardware_matches_the_model():
 
 def test_pack_settings_is_the_register_layout():
     assert pack_settings() == 16 | (64 << 8) | (24 << 22) | (3 << 30)
+
+
+# ---- board_check.py: it must notice what is wrong, and only that --------------------------
+@pytest.fixture(scope="module")
+def exact_scene():
+    return FrameSource.synthetic(keep="raw")                # the check compares pictures, so no JPEG
+
+
+def checked(scene, folder, change=lambda video: None, ask=lambda question: "y"):
+    """Runs the whole check on the emulator after change(overlay.video). Returns it and its file."""
+    overlay, matcher, _ = manual(scene)
+    change(overlay.video)
+    path = os.path.join(str(folder), "result.html")
+    result = board_check.run(overlay=overlay, seconds=0.5, ask=ask, out=path,
+                             now=matcher.now, sleep=matcher.sleep)
+    assert matcher.read(CONTROL_OFFSET) == 0                # matching is off at the end, whatever happened
+    with open(path, encoding="utf-8") as f:
+        return result, f.read()
+
+
+def test_board_check_without_faults(exact_scene, tmp_path):
+    result, page = checked(exact_scene, tmp_path)
+    assert result.titles(False) == "none" and result.titles(None) == "Chip file"        # there is no chip here
+    numbers = result.numbers["chip against model, per compared result"]
+    assert numbers["blocks different"] == [0, 0, 0] and min(numbers["blocks moving"]) > 20
+    assert "NOT a board" in page and "data:image/jpeg" in page and "pointing the way they moved" in page
+
+
+def test_board_check_notices_faults(exact_scene, tmp_path):
+    def one_wrong_block_and_no_arrow_block(video):
+        right = video.block_matching_0._words
+
+        def wrong(*args):
+            words = right(*args).copy()
+            words[345] ^= 1
+            return words
+        video.block_matching_0._words = wrong
+        del video.flow_overlay_0
+    result, page = checked(exact_scene, tmp_path, one_wrong_block_and_no_arrow_block)
+    assert result.titles(False) == "Chip against Python model"
+    assert result.titles(None) == "Chip file, Arrow block, Test picture, Live arrows"
+    data = np.load(io.BytesIO(base64.b64decode(re.search("octet-stream;base64,([^']+)", page).group(1))))
+    pair = result.numbers["chip against model, per compared result"]["pair of the five pictures"][-1]
+    old, new = [to_gray(np.ascontiguousarray(p[:, :, :3])) for p in data["pictures"][pair:pair + 2]]
+    u, v, _, _, _ = flow_hls(old, new)                      # the file is enough to find the wrong block again
+    assert np.argwhere((u != data["dx"]) | (v != data["dy"])).tolist() == [[345 // 40, 345 % 40]]
+
+    def stuck_memory_bit(video):
+        arrows, sync = video.flow_overlay_0, video.flow_overlay_0._sync
+
+        def stuck():
+            sync()
+            arrows._mem[[0x2000 // 4 + 100, 0x3000 // 4 + 100]] |= 1
+        arrows._sync = stuck
+    assert checked(exact_scene, tmp_path, stuck_memory_bit)[0].titles(False) == "Arrow block"
+
+    def full_hd_source(video):
+        video.hdmi_in.mode.width, video.hdmi_in.mode.height = 1920, 1080
+    result, page = checked(exact_scene, tmp_path, full_hd_source)
+    assert result.titles(False) == "Video" and "set it to 1280 x 720" in page
+
+
+def test_board_check_does_not_judge_when_pictures_are_missed(exact_scene, tmp_path):
+    def slow_python(video):
+        readframe = video.hdmi_in.readframe
+
+        def late():
+            video.block_matching_0.advance(1.5)
+            return readframe()
+        video.hdmi_in.readframe = late
+    result, page = checked(exact_scene, tmp_path, slow_python, ask=lambda question: "it flickers")
+    assert result.titles(False) == "none" and "it flickers" in page
+    assert result.titles(None) == "Chip file, Video, Chip against Python model, Test picture, Live arrows"
+
+
+def test_board_check_goes_on_when_it_cannot_ask(exact_scene, tmp_path):
+    def no_keyboard(question):
+        raise EOFError
+    result, _ = checked(exact_scene, tmp_path, ask=no_keyboard)
+    assert result.titles(False) == "none"
+    assert result.titles(True) == "Motion search, Chip against Python model, Arrow block, Software speed"
+
+
+def test_the_chip_files_are_where_the_notebooks_look_for_them():
+    assert lv.find_bitstream() == lv.find_bitstream("arrows_trial.bit")
+    assert os.path.exists(lv.find_bitstream("block_matching.bit"))
+    with pytest.raises(IOError):
+        lv.find_bitstream("other.bit")
+    for name in ("Board_Check.ipynb", "Live_Demo.ipynb"):
+        with open(os.path.join(os.path.dirname(os.path.abspath(lv.__file__)), name), encoding="utf-8") as f:
+            for cell in json.load(f)["cells"]:
+                if cell["cell_type"] == "code":
+                    assert not cell["outputs"]
+                    compile("".join(cell["source"]), name, "exec")

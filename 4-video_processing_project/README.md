@@ -20,11 +20,12 @@ The picture is cut into 880 squares of 32 × 32 pixels. For each square the chip
 
 | Part | Where | Runs on |
 |---|---|---|
-| Finds the movement (made by a teammate) | `block_matching/`. The newest version is on the branch `optical_flow_block_matching_algo`; this branch holds the one of 13 Dec | Chip |
+| Finds the movement (made by a teammate) | `block_matching/`, the newest version (21 Dec) | Chip |
 | **Draws the arrows (new)** | [`flow_overlay/`](flow_overlay/README.md) | Chip |
 | **Sends the arrows to the chip (new)** | [`software_reference/flow_overlay.py`](software_reference/flow_overlay.py) | Board |
 | Hides unreliable arrows | [`software_reference/flow_filters.py`](software_reference/flow_filters.py) | Board |
-| Runs everything: start here | [`software_reference/Live_Demo.ipynb`](software_reference/Live_Demo.ipynb), [`live_view.py`](software_reference/live_view.py) | Board or PC |
+| Shows the arrows on live video | [`software_reference/Live_Demo.ipynb`](software_reference/Live_Demo.ipynb), [`live_view.py`](software_reference/live_view.py) | Board or PC |
+| **Tests everything on a board in one run (new)** | [`software_reference/Board_Check.ipynb`](software_reference/Board_Check.ipynb) | Board |
 | Stands in for the board | [`software_reference/sim_matcher.py`](software_reference/sim_matcher.py) | PC |
 
 Everything else is explained in [`software_reference/README.md`](software_reference/README.md).
@@ -33,7 +34,7 @@ Everything else is explained in [`software_reference/README.md`](software_refere
 
 | Version | Change |
 |---|---|
-| **29 Dec** | **The chip draws the arrows.** Before, Python had to copy and repaint every picture it showed |
+| **29 Dec** | **The chip draws the arrows.** Before, Python had to copy and repaint every picture it showed. **One run tests everything on a board.** The teammate's newest circuit is now in this branch too |
 | 24 Dec | Arrows on moving video, drawn by Python. Filter for unreliable arrows. A stand-in for the board, to test on a PC |
 | 23 Dec | The Python model follows the new settings of the hardware |
 | 15 Dec | The hardware's calculation written in Python, to check the hardware |
@@ -59,8 +60,21 @@ python live_view.py --display overlay
 
 A window shows the emulated monitor for 15 seconds, with a built-in test scene.
 
+## Try it on a board
+
+This has not been done yet. Nothing has to be built; it is one run of a few minutes.
+
+1. Put this folder, `4-video_processing_project`, into `jupyter_notebooks` on the board. If the board is online, choose *New → Terminal* in Jupyter and paste these two lines instead:
+   ```
+   cd /home/xilinx/jupyter_notebooks
+   git clone --depth 1 -b software_reference https://github.com/davidsnik/Video_Processing_Project.git
+   ```
+2. Connect a video source (1280 × 720, 60 Hz) to HDMI IN and a monitor to HDMI OUT. Play something with movement.
+3. Open `software_reference/Board_Check.ipynb`, run its first cell and answer its questions. **Send back the file `board_check_result.html`**, also if something failed. It holds one picture of the video that was playing.
+
+The run compares the chip's results with the PC model on live video, shows [this test picture](software_reference/results/hardware_arrows_test_picture.png) and measures the board's speed. It uses a [trial chip file](flow_overlay/trial_bitstream/README.md) with both circuits.
+
 ## Still to do
 
-1. Try it on a board. A ready-made chip file with both circuits is in [`flow_overlay/trial_bitstream/`](flow_overlay/trial_bitstream); it has never been loaded on a board. [These three steps](flow_overlay/README.md#try-it-on-a-board) show how. It starts with [this test picture](software_reference/results/hardware_arrows_test_picture.png): every arrow must point away from the blue dot.
-2. Note the updates per second that the notebook prints. The board's processor has not been measured.
-3. Decide with the team whether the new circuit goes into the final build. It takes two changes, listed in [`flow_overlay/README.md`](flow_overlay/README.md#build-and-check). The shared `block_matching.bit` does not contain it yet.
+1. The run above.
+2. Decide with the team whether the new circuit goes into the final build. It takes two changes, listed in [`flow_overlay/README.md`](flow_overlay/README.md#build-and-check). The team's chip file, `block_matching/build/block_matching.bit`, does not contain it yet.
