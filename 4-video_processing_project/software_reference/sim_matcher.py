@@ -11,7 +11,7 @@ overlay.video.hdmi_in / hdmi_out, so notebook code runs unchanged:
     overlay = SimOverlay(FrameSource.synthetic())        # or .from_video("clip.mp4")
     matcher = overlay.video.block_matching_0
 
-Emulated, and checked against block_matching.cpp (commit 417b049) in C simulation with
+SimMatcher emulates, checked against block_matching.cpp (commit 417b049) in C simulation with
 hls_check/trace_tb.cpp + compare_trace.py:
   - control (run, reset, custom config), request_id, completed_id, config_word
   - a request is accepted at a frame start that has two complete earlier frames; a request
@@ -27,6 +27,9 @@ Not emulated: malformed frames (wrong size), a stalled video stream, AXI-Lite ti
 Time inside a frame is counted in pixels and ignores the blanking interval, so in
 real-time mode a result is ready about 65% into the frame period.
 
+SimFlowOverlay does the same for overlay.video.flow_overlay_0, the block in ../flow_overlay that
+draws the arrows; its monitor() returns the picture the monitor would show.
+
 Clock: clock="wall" follows real time at `fps` frames per second (default).
 clock="manual" only moves when goto() or advance() is called (used by the tests).
 """
@@ -36,6 +39,7 @@ import types
 import numpy as np
 
 from of_ref import HLS_CONFIDENT_BIT, flow_hls, pack_settings, to_gray, unpack_settings
+from overlay_model import draw as draw_arrows
 
 FRAME_WIDTH, FRAME_HEIGHT = 1280, 720
 FRAME_PIXELS = FRAME_WIDTH * FRAME_HEIGHT
@@ -540,11 +544,64 @@ class SimHDMIOut:
         pass
 
 
+class SimFlowOverlay:
+    """Emulates overlay.video.flow_overlay_0, the block in ../flow_overlay that draws the arrows.
+
+    control is taken over at a frame start; status shows the bits in use and counts frame
+    starts; a map word counts from the moment it is written, also if that map is on screen.
+    Here the output frames start together with the input frames; on the board they need not.
+    """
+
+    CONTROL, STATUS, MAPS, MAP_WORDS, ADDRESS_RANGE = 0x10, 0x18, 0x2000, 1024, 0x4000
+
+    def __init__(self, matcher):
+        self._matcher = matcher
+        self.video_on = True              # False: no video reaches the block (hdmi_out not started)
+        self.mmio = _SimMMIO(self)
+        self._mem = np.zeros(self.ADDRESS_RANGE // 4, np.uint32)
+        self._control = self._in_use = self._frames = 0
+        self._last = matcher.frame
+
+    def _sync(self):
+        frame = self._matcher.frame
+        if self.video_on and frame > self._last:
+            self._in_use = self._control & 3
+            self._frames += frame - self._last
+        self._last = frame
+        self._mem[self.CONTROL // 4] = self._control
+        self._mem[self.STATUS // 4] = (self._frames & 0xFFFFFF) << 8 | self._in_use
+
+    def read(self, offset):
+        self._sync()
+        if offset % 4 or not 0 <= offset < self.ADDRESS_RANGE:
+            raise ValueError("bad register offset 0x%X" % offset)
+        return int(self._mem[offset // 4])
+
+    def write(self, offset, value):
+        self._sync()
+        if offset == self.CONTROL:
+            self._control = int(value) & 0xFFFFFFFF
+        elif offset % 4 == 0 and self.MAPS <= offset < self.ADDRESS_RANGE:
+            self._mem[offset // 4] = int(value) & 0xFFFFFFFF
+        self._sync()
+
+    def monitor(self):
+        """What the monitor shows now (720 x 1280 x 3): the frame before the one that is arriving,
+        as after hdmi_in.tie(hdmi_out), with the arrows of the map in use."""
+        self._sync()
+        m = self._matcher
+        rgb = m.source.rgb(m._source_index(max(m.frame - 1, 0)))
+        if not self._in_use & 1:
+            return rgb
+        start = self.MAPS // 4 + (self.MAP_WORDS if self._in_use & 2 else 0)
+        return draw_arrows(rgb, self._mem[start:start + BLOCK_COUNT])
+
+
 class SimOverlay:
-    """Stands in for pynq.Overlay("block_matching.bit"): .video.hdmi_in, .hdmi_out, .block_matching_0."""
+    """Stands in for pynq.Overlay: .video.hdmi_in, .hdmi_out, .block_matching_0 and .flow_overlay_0."""
 
     def __init__(self, source=None, fps=60.0, clock="wall", repeat=1):
         source = FrameSource.synthetic() if source is None else source
         matcher = SimMatcher(source, fps=fps, clock=clock, repeat=repeat)
         self.video = types.SimpleNamespace(hdmi_in=SimHDMIIn(matcher), hdmi_out=SimHDMIOut(),
-                                           block_matching_0=matcher)
+                                           block_matching_0=matcher, flow_overlay_0=SimFlowOverlay(matcher))

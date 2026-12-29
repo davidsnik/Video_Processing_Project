@@ -322,6 +322,9 @@ def run_live(matcher, hdmi_in=None, hdmi_out=None, seconds=20.0, display="notebo
                                 video with arrows at the speed of this loop instead of 60 frames/s.
                                 The direct connection hdmi_in -> hdmi_out is restored at the end.
                     "none"      nothing is drawn: measures the snapshot rate alone
+                    a flow_overlay.FlowOverlay: the hardware draws the arrows into the 60 frames/s
+                                video on the monitor, Python only sends it the filtered vectors.
+                                The arrows are switched off at the end.
                     or an object with show(rgb) and close()
     display_filter  a flow_filters.DisplayFilter; default: rim and neighbour filters on
     retry_static    if a snapshot shows no motion, take another one before drawing, until one
@@ -346,7 +349,8 @@ def run_live(matcher, hdmi_in=None, hdmi_out=None, seconds=20.0, display="notebo
         screen = NullDisplay()
     else:
         screen = display
-    drawing = display != "none"
+    hardware_draws = hasattr(screen, "show_motion")
+    drawing = display != "none" and not hardware_draws
     filt = DisplayFilter() if display_filter is None else display_filter
     reader = MotionReader(matcher) if reader is None else reader
     t = dict.fromkeys(STAGES, 0.0)
@@ -406,6 +410,10 @@ def run_live(matcher, hdmi_in=None, hdmi_out=None, seconds=20.0, display="notebo
                 t["grab"] += b - a
                 t["draw"] += c - b
                 t["show"] += d - c
+            elif hardware_draws:
+                a = time.perf_counter()
+                screen.show_motion(dx, dy, shown)
+                t["show"] += time.perf_counter() - a
             updates += 1
             with_motion += bool(mov.any())
             arrows += int(mov.sum())
@@ -462,6 +470,25 @@ def format_stats(s):
 
 
 # ---- PC entry point -------------------------------------------------------------------------
+def _emulated_monitor(ip):
+    """FlowOverlay on the emulator, plus a window with the picture the monitor would show."""
+    from flow_overlay import FlowOverlay
+
+    class Monitor(FlowOverlay):
+        window = WindowDisplay("monitor: arrows drawn by the FPGA (emulated)")
+
+        def show_motion(self, dx, dy, shown):
+            FlowOverlay.show_motion(self, dx, dy, shown)
+            self.wait_until_used()
+            self.window.show(self.ip.monitor())
+
+        def close(self):
+            self.hide()
+            self.window.close()
+
+    return Monitor(ip)
+
+
 def main():
     import argparse
     from sim_matcher import FrameSource, SimOverlay
@@ -472,7 +499,8 @@ def main():
     ap.add_argument("--frames", type=int, default=300, help="frames to load from the video")
     ap.add_argument("--repeat", type=int, default=1, help="2 = a 30 frames/s source shown at 60 Hz")
     ap.add_argument("--seconds", type=float, default=15.0)
-    ap.add_argument("--display", default="window", choices=["window", "none", "files", "hdmi"])
+    ap.add_argument("--display", default="window", choices=["window", "none", "files", "hdmi", "overlay"],
+                    help="overlay = the monitor picture when the FPGA draws the arrows")
     ap.add_argument("--out", default="live_view_out", help="folder for --display files")
     ap.add_argument("--width", type=int, default=640)
     ap.add_argument("--gain", type=float, default=4.0)
@@ -501,6 +529,8 @@ def main():
         radius = a.settings[3]
     filt = DisplayFilter(rim=not a.no_rim, neighbours=not a.no_neighbours, temporal=a.temporal, radius=radius)
     display = FileDisplay(a.out) if a.display == "files" else a.display
+    if a.display == "overlay":
+        display = _emulated_monitor(overlay.video.flow_overlay_0)
     run_live(matcher, hdmi_in, hdmi_out, seconds=a.seconds, display=display, width=a.width,
              display_filter=filt, gain=a.gain, retry_static=not a.no_retry)
     stop_matching(matcher)

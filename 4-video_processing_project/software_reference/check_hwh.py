@@ -13,6 +13,7 @@ our notebooks rely on:
   - video/axi_vdma with both interrupts (readframe() and writeframe() wait for them)
   - the hierarchies video/hdmi_in and video/hdmi_out with the IP the PYNQ video drivers look for
   - colour converter and pixel packer registers where the PYNQ v2.5 drivers write them
+  - if the design has it: video/flow_overlay_0 with the offsets used in flow_overlay.py
 
 It does NOT show that the bitstream loads or that video passes: that needs the board.
 """
@@ -20,11 +21,13 @@ import importlib.util
 import sys
 import types
 
+import flow_overlay as fo
 import live_view as lv
 
-EXPECTED_REGISTERS = {"control_r": lv.CONTROL_OFFSET, "request_id": lv.REQUEST_OFFSET,
+EXPECTED_REGISTERS = {"control": lv.CONTROL_OFFSET, "request_id": lv.REQUEST_OFFSET,
                       "completed_id": lv.COMPLETED_OFFSET, "config_word": lv.CONFIG_OFFSET,
                       "Memory_snapshot": lv.SNAPSHOT_OFFSET}
+OVERLAY_REGISTERS = {"control": fo.CONTROL_OFFSET, "status": fo.STATUS_OFFSET, "Memory_arrows": fo.MAPS_OFFSET}
 NEEDED_IP = ["video/axi_vdma", "video/block_matching_0", "video/hdmi_in/color_convert", "video/hdmi_in/pixel_pack",
              "video/hdmi_in/frontend/vtc_in", "video/hdmi_in/frontend/axi_gpio_hdmiin",
              "video/hdmi_out/color_convert", "video/hdmi_out/pixel_unpack", "video/hdmi_out/frontend/vtc_out",
@@ -48,7 +51,9 @@ def load_parser(parser_file):
 
 
 def offsets(ip):
-    return dict((name, reg["address_offset"]) for name, reg in ip.get("registers", {}).items())
+    # the 2026.1 tools call the register "control_r", the 2023.1 tools "control"
+    return dict(("control" if name == "control_r" else name, reg["address_offset"])
+                for name, reg in ip.get("registers", {}).items())
 
 
 def check(parser_file, hwh_file):
@@ -77,6 +82,14 @@ def check(parser_file, hwh_file):
             problems.append("register %s: expected offset 0x%X, the file says %s" % (name, offset, found.get(name)))
     if matcher.get("addr_range", 0) < lv.SNAPSHOT_OFFSET + 4 * lv.SNAPSHOT_WORDS:
         problems.append("address range of block_matching_0 does not cover the snapshot memory")
+    if "video/flow_overlay_0" in ips:
+        found = offsets(ips["video/flow_overlay_0"])
+        print("flow_overlay_0 registers:", ", ".join("%s 0x%X" % kv for kv in sorted(found.items(), key=lambda kv: kv[1])))
+        for name, offset in OVERLAY_REGISTERS.items():
+            if found.get(name) != offset:
+                problems.append("flow_overlay_0, %s: expected offset 0x%X, the file says %s" % (name, offset, found.get(name)))
+        if ips["video/flow_overlay_0"].get("addr_range", 0) < fo.MAPS_OFFSET + 8 * fo.MAP_WORDS:
+            problems.append("address range of flow_overlay_0 does not cover both maps")
     for pin in ("s2mm_introut", "mm2s_introut"):
         if "video/axi_vdma/" + pin not in parsed.interrupt_pins:
             problems.append("interrupt of the video DMA not connected: " + pin)

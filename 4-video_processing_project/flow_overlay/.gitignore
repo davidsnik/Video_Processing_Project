@@ -1,0 +1,6 @@
+# Tool output
+build/
+*.log
+*.jou
+.Xil/
+__pycache__/

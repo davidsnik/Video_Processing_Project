@@ -10,8 +10,10 @@ import numpy as np
 import pytest
 
 import live_view as lv
+import overlay_model
+from flow_overlay import FlowOverlay
 from flow_filters import DisplayFilter, moving, neighbour_ok, rim_ok, temporal_ok
-from of_ref import flow_hls, pack_settings
+from of_ref import encode_snapshot, flow_hls, pack_settings
 from sim_matcher import (COMPLETED_OFFSET, CONTROL_OFFSET, CONTROL_RESET, CONTROL_RUN, REQUEST_OFFSET,
                          SNAPSHOT_OFFSET, FrameSource, SimMatcher, SimOverlay)
 
@@ -237,6 +239,88 @@ def test_bench_draw_stage_counts_marks_and_keeps_the_frames():
     assert drawer.updates == 2 and drawer.arrows > 2 * 400  # the tiles move 1 unit: most blocks get an arrow
     assert stages["draw"] > 0 and plain_stages["draw"] == 0
     assert total >= stages["draw"]
+
+
+def hardware_arrows(scene):
+    overlay, m, reader = manual(scene)
+    ip = overlay.video.flow_overlay_0
+    return overlay, m, reader, ip, FlowOverlay(ip, now=m.now, sleep=m.sleep)
+
+
+def random_vectors(seed):
+    rng = np.random.RandomState(seed)
+    return rng.randint(-3, 4, (22, 40)), rng.randint(-3, 4, (22, 40)), rng.rand(22, 40) < 0.5
+
+
+def test_hardware_arrows_change_only_at_a_frame_start(scene):
+    _, m, _, ip, arrows = hardware_arrows(scene)
+    m.goto(5, 1000)
+    for n in range(4):                                      # uses both maps twice
+        dx, dy, shown = random_vectors(n)
+        arrows.show_motion(dx, dy, shown)
+        frame = m.frame
+        if n == 0:
+            assert frame == 5                               # the first map needs no waiting
+            assert (ip.monitor() == scene.rgb(4)).all()     # and is not visible yet
+        else:
+            assert frame == 5 + n                           # waited until the previous map was in use
+            words = encode_snapshot(*last)[2:]
+            assert (ip.monitor() == overlay_model.draw(scene.rgb(frame - 1), words)).all()
+        last = (dx, dy, shown & ((dx != 0) | (dy != 0)))    # still blocks get no dot by default
+    m.goto(m.frame + 1, 0)
+    m.advance(0.5)
+    arrows.hide()
+    assert not (ip.monitor() == scene.rgb(m.frame - 1)).all()
+    m.goto(m.frame + 1, 1)
+    assert (ip.monitor() == scene.rgb(m.frame - 1)).all()
+
+
+def test_live_loop_with_hardware_arrows(scene):
+    overlay, m, reader, ip, arrows = hardware_arrows(scene)
+    hdmi_in, hdmi_out = overlay.video.hdmi_in, overlay.video.hdmi_out
+    hdmi_in.tie(hdmi_out)
+    hdmi_in.readframe = hdmi_out.writeframe = None          # Python must not touch the video
+    lv.start_matching(m)
+    pictures = []
+    show = arrows.show_motion
+
+    def show_and_look(dx, dy, shown):
+        show(dx, dy, shown)
+        arrows.wait_until_used()
+        pictures.append((m.frame, ip.monitor(), (dx, dy, moving(dx, dy, shown))))
+
+    arrows.show_motion = show_and_look
+    every_second = np.arange(880).reshape(22, 40) % 2 == 0
+    stats = lv.run_live(m, hdmi_in, hdmi_out, display=arrows, reader=reader, max_updates=4, quiet=True,
+                        display_filter=lambda dx, dy, trusted: trusted & every_second)
+    assert stats["updates"] == 4 and hdmi_out.tied
+    for frame, picture, vectors in pictures:
+        assert vectors[2].any() and not (vectors[2] & ~every_second).any()      # the filter is applied
+        assert (picture == overlay_model.draw(scene.rgb(frame - 1), encode_snapshot(*vectors)[2:])).all()
+    m.advance(1)
+    assert not arrows.status()[0]                           # switched off at the end
+
+
+def test_hardware_arrows_without_video_give_a_clear_error(scene):
+    _, m, _, ip, arrows = hardware_arrows(scene)
+    ip.video_on = False
+    arrows.self_check()
+    arrows.test_pattern()
+    with pytest.raises(TimeoutError, match="hdmi_out"):
+        arrows.show_motion(*random_vectors(0))
+
+
+def test_arrow_table_of_the_hardware_matches_the_model():
+    import os
+    import sys
+    folder = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "flow_overlay")
+    if not os.path.isdir(folder):
+        pytest.skip("the hardware folder is not here")
+    overlay_model.selftest()
+    sys.path.insert(0, folder)
+    from make_arrow_shapes import header
+    with open(os.path.join(folder, "arrow_shapes.h")) as f:
+        assert f.read() == header()
 
 
 def test_pack_settings_is_the_register_layout():

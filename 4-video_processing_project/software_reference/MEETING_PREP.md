@@ -32,6 +32,14 @@ Software side: `of_ref.py` and `hls_check/` follow the new interface; the new co
 | New question H13: PYNQ image on the board | The board the software side used on 20 Nov reported PYNQ v2.5 (Python 3.6, old NumPy and OpenCV), while the overlay is built with Vivado 2026.1. Checked on a PC: the v2.5 hardware-handoff parser reads `block_matching.hwh` and finds every IP and register the notebooks use (`check_hwh.py`), and `live_view.py`, `flow_filters.py`, `of_ref.py`, `bench.py` and the cells of `Live_Demo.ipynb` pass their tests under Python 3.6 with NumPy 1.13 (README, "Software versions on the board"). Open: which image is on the demo board, and has the 2026.1 bitstream been loaded with it? |
 | Software frame rate with drawing (manual 6.1) | `bench.py --draw` times frame in → vectors → arrows drawn on the frame. Laptop: 20 to 28 ms per frame with NumPy, 5 to 13 ms with C, depending on how many arrows the video gives (README, "Software speed"). The board's processor is not measured yet |
 
+### Update 29 Dec: arrows drawn by the FPGA
+
+| Item | Status |
+|---|---|
+| Decision D (demo form) | New block [`../flow_overlay`](../flow_overlay/README.md): it draws the arrows into the 60 frames/s video on the HDMI output, as the proposal promises. Python only sends the filtered vectors, and `block_matching` is not changed. Simulated, placed and routed; **not run on a board** |
+| H1 timing, H5 block RAM of the whole design | Trial with Vivado 2023.1: base design + `block_matching` (417b049) + `flow_overlay` placed and routed. All timing constraints met (setup slack +0.220 ns, hold +0.006 ns). 17,125 LUT (32%), 27,988 flip-flops (26%), 62 block RAMs (44%), 39 DSP (18%). This does not prove the timing of the committed bitstream: that one was built with 2026.1, and its reports are still not in the repo |
+| To decide | Do we add the block to the overlay build? It takes two changes in `build_overlay.tcl` (listed in the block's README) |
+
 ## 1. Where we stand
 
 | Item | Status |
@@ -229,7 +237,7 @@ What this says:
 - **4×4 mean helps against camera noise** (+5 points of right vectors on the noisy set), slightly worse on clean images. Worth it if the board shows noisy, flickering vectors (H9).
 - **Pyramid** is cheap and extends the range, but on real scenes it adds wrong vectors (7.3% on Middlebury), because a wrong coarse guess cannot be fixed. Parallel ±5/±7 is the cleaner way.
 - **Finer blocks** (every 2nd pixel) are worse everywhere and do not fit in time: not worth it.
-- **Drawing in hardware on the HDMI output** cannot be measured here, but it changes what people see the most: a live 60 fps overlay instead of a static plot. The vectors for frames k−2 → k−1 are ready when frame k starts, so frame k can be coloured as it streams through. The colour table `flow_lut.h` from the software side already exists. Cost: 880 vectors stored in the block, one look-up and blend per pixel.
+- **Drawing in hardware on the HDMI output** (built on 29 Dec, see `../flow_overlay`) cannot be measured here, but it changes what people see the most: a live 60 fps overlay instead of a static plot. The vectors for frames k−2 → k−1 are ready when frame k starts, so frame k can be coloured as it streams through. The colour table `flow_lut.h` from the software side already exists. Cost: 880 vectors stored in the block, one look-up and blend per pixel.
 
 Suggested order: (1) hardware drawing for the demo, (2) parallel search with ±5 or ±7 if time and timing allow, (3) 4×4 mean only if noise is a problem on the board, (4) 6-bit pixels only if memory runs short. Not recommended: finer blocks, 4-bit pixels, external DDR (adds VDMA synchronisation and memory latency, while computation, not memory, is the limit).
 

@@ -205,8 +205,9 @@ Not emulated: frames of the wrong size, a stalled video stream, AXI-Lite timing,
 - Board: copy `live_view.py`, `flow_filters.py`, `of_ref.py` and `Live_Demo.ipynb` beside `block_matching.bit` and `.hwh` and open the notebook. The same notebook runs on a PC, where it uses the emulator.
 - **Which frame is behind the arrows.** `readframe()` in the PYNQ driver (`pynq/lib/video/dma.py`) hands out the buffer two frames behind the one being written, and our design has 4 frame buffers (`C_NUM_FSTORES` in `block_matching.hwh`). Taken right after a snapshot, that is one of the two frames the vectors belong to. This is read from the driver source (PYNQ v3.0.1 and v2.5: the code of `readframe()` is the same, and v2.5 always uses 4 buffers) and built into the emulator; it has not been checked on a board.
 - **30 frames/s sources.** A camera picture at 30 frames/s on a 60 Hz HDMI output repeats every frame, so every second frame pair is identical and its snapshot shows no motion. The viewer then asks again, timed so that the next pair starts an odd number of frames later (`MotionReader.wait_for_other_pairs`). In the emulator, 50% of the updates show motion without this and 100% with it. An untimed second request lands on an identical pair again when the Python loop takes between about 6 and 23 ms (emulator, tested at 9 and 21 ms).
+- **Arrows drawn by the FPGA (29 Dec).** With the block in [`../flow_overlay`](../flow_overlay/README.md) in the bitstream, `run_live(matcher, display=FlowOverlay(overlay.video.flow_overlay_0))` leaves the drawing to the hardware: the monitor keeps its 60 frames per second and Python only sends the filtered vectors. On a PC, `python live_view.py --display overlay` shows the emulated monitor picture.
 
-`test_board_code.py` holds 24 tests of this code against the emulator: `python -m pytest test_board_code.py`.
+`test_board_code.py` holds 28 tests of this code against the emulator: `python -m pytest test_board_code.py`.
 
 **Not verified: none of this has run on a board.** On the laptop the viewer reaches about 20 updates per second with drawing and 59 without, but that is the emulator on a PC and says nothing about the board's processor. Section 4 of `Live_Demo.ipynb` measures the real snapshot rate (item H10 of `MEETING_PREP.md`). The HDMI output mode uses `hdmi_out.writeframe`, which has not been tried with this design.
 
@@ -218,7 +219,7 @@ What was checked on a PC for that image:
 
 | Check | Result |
 |---|---|
-| `test_board_code.py` under Python 3.6.13, NumPy 1.13.3, Pillow 5.1.0, OpenCV 3.3.1, IPython 7.16 (conda environment on Windows) | 24 passed; without OpenCV and IPython 21 passed, 3 skipped |
+| `test_board_code.py` under Python 3.6.13, NumPy 1.13.3, Pillow 5.1.0, OpenCV 3.3.1, IPython 7.16 (conda environment on Windows) | 28 passed; without OpenCV and IPython 25 passed, 3 skipped (repeated 29 Dec) |
 | All code cells of `Live_Demo.ipynb`, `python of_ref.py`, `python c_flow.py`, `bench.py` (NumPy, C, `--draw`), `live_view.py` in the same environment | run without error |
 | `check_hwh.py`: the hardware-handoff parser of PYNQ v2.5 (`pynq/pl_server/hwh_parser.py`, run unchanged) on `block_matching/build/block_matching.hwh`, which Vivado 2026.1 wrote | It finds `video/block_matching_0` (0x43C8_0000, registers at 0x10, 0x18, 0x20, 0x28, memory at 0x1000), the video DMA with both interrupts, the `hdmi_in` and `hdmi_out` hierarchies; colour converter and pixel packer registers are where the v2.5 drivers write them |
 | `pynq/lib/video/dma.py` v2.5 against v3.0.1 | `readframe()`, `writeframe()` and `tie()` have the same logic; reading frames while input and output are tied is supported (the output's buffer list follows the input's) |
@@ -278,7 +279,9 @@ Not covered: the ARM processor (speed, C compiler), the PYNQ drivers themselves 
 | `postfilter_study.py`, `filter_picture.py` | Effect of the display filters on the test data; before/after picture of one frame pair |
 | `sim_matcher.py` | Emulator of the block's registers and snapshot RAM, with stand-ins for `hdmi_in` / `hdmi_out` (PC) |
 | `live_view.py`, `Live_Demo.ipynb` | Continuous view: snapshot, filters, arrows over the video, timing statistics (board and PC) |
-| `test_board_code.py` | Tests of `live_view.py`, `flow_filters.py`, the emulator and the drawing stage of `bench.py` (pytest) |
+| `flow_overlay.py` | Driver of the `../flow_overlay` block, which draws the arrows in the FPGA (board and PC) |
+| `overlay_model.py` | The pictures and drawing rules of that block. The hardware's picture table is generated from it, and the hardware output is compared with it |
+| `test_board_code.py` | Tests of `live_view.py`, `flow_overlay.py`, `flow_filters.py`, the emulator and the drawing stage of `bench.py` (pytest) |
 | `check_hwh.py` | PC check that the PYNQ release on the board can read `block_matching.hwh` and finds the IP and registers the notebooks use |
 | `experiments.py`, `experiments_filters.py` | Trials of optional improvements (not agreed) |
 | `RULES_TO_AGREE.md` | Every rule shared by software and hardware, and what needs a decision |
