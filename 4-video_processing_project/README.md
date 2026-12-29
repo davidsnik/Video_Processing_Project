@@ -61,6 +61,6 @@ A window shows the emulated monitor for 15 seconds, with a built-in test scene.
 
 ## Still to do
 
-1. Decide with the team whether the new circuit goes into the final build. It takes two changes, listed in [`flow_overlay/README.md`](flow_overlay/README.md). The shared `block_matching.bit` does not contain it yet.
-2. On the board, run section 8 of `Live_Demo.ipynb`. It starts with [this test picture](software_reference/results/hardware_arrows_test_picture.png): every arrow must point away from the blue dot.
-3. Note the updates per second that the notebook prints. The board's processor has not been measured.
+1. Try it on a board. A ready-made chip file with both circuits is in [`flow_overlay/trial_bitstream/`](flow_overlay/trial_bitstream); it has never been loaded on a board. [These three steps](flow_overlay/README.md#try-it-on-a-board) show how. It starts with [this test picture](software_reference/results/hardware_arrows_test_picture.png): every arrow must point away from the blue dot.
+2. Note the updates per second that the notebook prints. The board's processor has not been measured.
+3. Decide with the team whether the new circuit goes into the final build. It takes two changes, listed in [`flow_overlay/README.md`](flow_overlay/README.md#build-and-check). The shared `block_matching.bit` does not contain it yet.

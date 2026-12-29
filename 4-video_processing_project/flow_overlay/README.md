@@ -58,7 +58,25 @@ All with the 2023.1 tools, for the 142.86 MHz (7 ns) clock of the video stream.
 | Area of this block in the whole design | 257 LUT, 680 flip-flops, 3 block RAMs, 0 DSP |
 | Area of the whole design | 17,125 LUT (32%), 27,988 flip-flops (26%), 62 block RAMs (44%), 39 DSP (18%) |
 
-The whole-design run was a trial in a temporary copy of the course's base project, with the changes of `block_matching/build_overlay.tcl` made by hand; that script itself needs 2026.1 and was not run. The bitstream that is committed on branch `optical_flow_block_matching_algo` does not contain this block.
+The whole-design run was a trial in a temporary copy of the course's base project, with the changes of `block_matching/build_overlay.tcl` made by hand; that script itself needs 2026.1 and was not run. The result is in `trial_bitstream/`. The bitstream that is committed on branch `optical_flow_block_matching_algo` does not contain this block.
+
+## Try it on a board
+
+`trial_bitstream/` holds the chip file from the whole-design run above, with both blocks in it. You do not need to build anything. **It has never been loaded on a board.** It is meant for a first try; the team's bitstream is still the one on branch `optical_flow_block_matching_algo`. Both have the same file names, because the notebook loads `block_matching.bit`, so never mix the `.bit` of one with the `.hwh` of the other.
+
+1. Copy these seven files into one folder on the board:
+   - from `software_reference/`: `Live_Demo.ipynb`, `live_view.py`, `flow_filters.py`, `of_ref.py`, `flow_overlay.py`
+   - from `flow_overlay/trial_bitstream/`: `block_matching.bit`, `block_matching.hwh`
+2. Connect a 1280 × 720, 60 Hz source to HDMI IN and a monitor to HDMI OUT.
+3. In the notebook, run the first code cell, section 1 and section 8.
+
+| When | What the monitor should show |
+|---|---|
+| After section 1 | The plain video |
+| Section 8, first 5 seconds | [The test picture](../software_reference/results/hardware_arrows_test_picture.png) in the middle of the video. Every arrow points away from the blue dot |
+| Section 8, next 20 seconds | Yellow arrows on the parts that move |
+
+Nothing is stored in the chip: after switching the board off and on it is as before.
 
 ## Build and check
 
